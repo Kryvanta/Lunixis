@@ -1,0 +1,155 @@
+// Koreon. SPDX-License-Identifier: AGPL-3.0-or-later
+package dev.kryvanta.koreon.gpu
+
+import android.os.Build
+import java.io.File
+
+/**
+ * Probes device GPU / KGSL access and resolves guest environment variables for
+ * Adreno Turnip+Zink, VirGL, or llvmpipe software rendering.
+ */
+object GpuProbe {
+
+    private const val KGSL_DEVICE_PATH = "/dev/kgsl-3d0"
+
+    fun detectHardware(
+        kgslFile: File = File(KGSL_DEVICE_PATH),
+        hardware: String? = Build.HARDWARE,
+        board: String? = Build.BOARD,
+        socModel: String? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Build.SOC_MODEL else "",
+    ): GpuHardwareInfo {
+        val kgslPresent = kgslFile.exists()
+        val kgslRw = kgslPresent && kgslFile.canRead() && kgslFile.canWrite()
+        val hint = listOf(hardware.orEmpty(), board.orEmpty(), socModel.orEmpty())
+            .joinToString(" ")
+            .lowercase()
+
+        val vendor = when {
+            kgslPresent ||
+                hint.contains("qcom") ||
+                hint.contains("sm8") ||
+                hint.contains("sm7") ||
+                hint.contains("kalama") ||
+                hint.contains("pineapple") ||
+                hint.contains("taro") -> GpuVendor.ADRENO
+            hint.contains("xclipse") || hint.contains("s5e") -> GpuVendor.XCLIPSE
+            hint.contains("mali") || hint.contains("exynos") || hint.contains("mt") -> GpuVendor.MALI
+            hint.contains("powervr") || hint.contains("img") -> GpuVendor.POWERVR
+            else -> GpuVendor.UNKNOWN
+        }
+
+        val recommended = if (kgslRw) GpuDriverMode.TURNIP_ZINK else GpuDriverMode.SOFTWARE_LLVMPIPE
+        val label = when {
+            vendor == GpuVendor.ADRENO && kgslRw -> "Qualcomm Adreno (KGSL RW)"
+            vendor == GpuVendor.ADRENO && kgslPresent -> "Qualcomm Adreno (KGSL restricted)"
+            vendor == GpuVendor.ADRENO -> "Qualcomm Adreno (No /dev/kgsl-3d0)"
+            vendor == GpuVendor.MALI -> "ARM Mali"
+            vendor == GpuVendor.XCLIPSE -> "Samsung Xclipse"
+            vendor == GpuVendor.POWERVR -> "Imagination PowerVR"
+            else -> "Software / Unknown"
+        }
+
+        return GpuHardwareInfo(
+            vendor = vendor,
+            deviceLabel = label,
+            kgslPresent = kgslPresent,
+            kgslReadWrite = kgslRw,
+            recommendedMode = recommended,
+        )
+    }
+
+    fun resolveConfig(
+        requestedMode: GpuDriverMode,
+        hardware: GpuHardwareInfo,
+        mesaInstalled: Boolean,
+        safeMode: Boolean = false,
+    ): EffectiveGpuConfig {
+        if (safeMode) {
+            return EffectiveGpuConfig(
+                requestedMode = requestedMode,
+                resolvedMode = GpuDriverMode.SOFTWARE_LLVMPIPE,
+                envVars = softwareEnv(),
+                summary = "llvmpipe (Safe Mode)",
+            )
+        }
+
+        val resolved = when (requestedMode) {
+            GpuDriverMode.AUTO -> {
+                if (hardware.kgslReadWrite && mesaInstalled) {
+                    GpuDriverMode.TURNIP_ZINK
+                } else {
+                    GpuDriverMode.SOFTWARE_LLVMPIPE
+                }
+            }
+            GpuDriverMode.TURNIP_ZINK -> {
+                if (mesaInstalled) GpuDriverMode.TURNIP_ZINK else GpuDriverMode.SOFTWARE_LLVMPIPE
+            }
+            GpuDriverMode.VIRGL -> GpuDriverMode.VIRGL
+            GpuDriverMode.SOFTWARE_LLVMPIPE -> GpuDriverMode.SOFTWARE_LLVMPIPE
+        }
+
+        return when (resolved) {
+            GpuDriverMode.TURNIP_ZINK -> {
+                val warn = if (!hardware.kgslReadWrite) {
+                    "KGSL (/dev/kgsl-3d0) không có quyền đọc/ghi; Turnip có thể rơi về llvmpipe"
+                } else {
+                    null
+                }
+                EffectiveGpuConfig(
+                    requestedMode = requestedMode,
+                    resolvedMode = GpuDriverMode.TURNIP_ZINK,
+                    envVars = turnipZinkEnv(),
+                    summary = "Adreno Turnip + Zink",
+                    warning = warn,
+                )
+            }
+            GpuDriverMode.VIRGL -> EffectiveGpuConfig(
+                requestedMode = requestedMode,
+                resolvedMode = GpuDriverMode.VIRGL,
+                envVars = linkedMapOf(
+                    "GALLIUM_DRIVER" to "virpipe",
+                    "MESA_GL_VERSION_OVERRIDE" to "4.3",
+                ),
+                summary = "VirGL (virpipe)",
+                warning = "VirGL yêu cầu tiến trình virgl_test_server đang chạy; nếu không ứng dụng sẽ lùi về software",
+            )
+            GpuDriverMode.SOFTWARE_LLVMPIPE, GpuDriverMode.AUTO -> {
+                val warn = when {
+                    requestedMode == GpuDriverMode.TURNIP_ZINK && !mesaInstalled ->
+                        "Mesa Turnip/Zink chưa được giải nén vào rootfs"
+                    requestedMode == GpuDriverMode.AUTO && !hardware.kgslReadWrite ->
+                        "Thiết bị không mở quyền /dev/kgsl-3d0; đang dùng llvmpipe"
+                    requestedMode == GpuDriverMode.AUTO && !mesaInstalled ->
+                        "Đang chuẩn bị gói Mesa Turnip/Zink hoặc chưa cài rootfs"
+                    else -> null
+                }
+                EffectiveGpuConfig(
+                    requestedMode = requestedMode,
+                    resolvedMode = GpuDriverMode.SOFTWARE_LLVMPIPE,
+                    envVars = softwareEnv(),
+                    summary = "Software (llvmpipe)",
+                    warning = warn,
+                )
+            }
+        }
+    }
+
+    private fun turnipZinkEnv(): Map<String, String> {
+        val base = MesaDriverInstaller.GUEST_MESA_PATH
+        return linkedMapOf(
+            "LD_LIBRARY_PATH" to "$base/lib",
+            "VK_ICD_FILENAMES" to "$base/share/vulkan/icd.d/freedreno_icd.aarch64.json",
+            "LIBGL_DRIVERS_PATH" to "$base/lib/dri",
+            "EGL_DRIVERS_PATH" to "$base/lib/dri",
+            "__EGL_VENDOR_LIBRARY_FILENAMES" to "$base/share/glvnd/egl_vendor.d/50_mesa.json",
+            "__GLX_VENDOR_LIBRARY_NAME" to "mesa",
+            "MESA_LOADER_DRIVER_OVERRIDE" to "zink",
+            "GALLIUM_DRIVER" to "zink",
+            "TU_DEBUG" to "noconform",
+        )
+    }
+
+    private fun softwareEnv(): Map<String, String> = linkedMapOf(
+        "LIBGL_ALWAYS_SOFTWARE" to "1",
+    )
+}

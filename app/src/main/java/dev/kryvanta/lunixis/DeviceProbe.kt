@@ -1,0 +1,166 @@
+// Koreon. SPDX-License-Identifier: AGPL-3.0-or-later
+package dev.kryvanta.lunixis
+
+import android.app.ActivityManager
+import android.content.Context
+import android.os.Build
+import android.os.StatFs
+import dev.kryvanta.koreon.gpu.GpuDriverMode
+import dev.kryvanta.koreon.gpu.GpuHardwareInfo
+import dev.kryvanta.koreon.gpu.GpuProbe
+import dev.kryvanta.koreon.gpu.GpuVendor
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.Path
+import java.nio.file.attribute.BasicFileAttributes
+
+data class DeviceHardwareInfo(
+    val model: String,
+    val manufacturer: String,
+    val androidVersion: String,
+    val sdkInt: Int,
+    val cpuCores: Int,
+    val primaryAbi: String,
+    val totalRamBytes: Long,
+    val availRamBytes: Long,
+    val kernelVersion: String,
+    val gpuInfo: GpuHardwareInfo = GpuHardwareInfo(
+        vendor = GpuVendor.UNKNOWN,
+        deviceLabel = "Unknown",
+        kgslPresent = false,
+        kgslReadWrite = false,
+        recommendedMode = GpuDriverMode.SOFTWARE_LLVMPIPE,
+    ),
+)
+
+data class StorageStats(
+    val appUsedBytes: Long,
+    val rootfsUsedBytes: Long,
+    val aptCacheBytes: Long,
+    val freeBytes: Long,
+    val totalBytes: Long,
+    val isCalculated: Boolean = true,
+)
+
+object DeviceProbe {
+
+    fun readHardwareInfo(context: Context): DeviceHardwareInfo {
+        val am = context.getSystemService(ActivityManager::class.java)
+        val memInfo = ActivityManager.MemoryInfo()
+        am?.getMemoryInfo(memInfo)
+
+        return DeviceHardwareInfo(
+            model = Build.MODEL ?: "Android",
+            manufacturer = Build.MANUFACTURER ?: "",
+            androidVersion = Build.VERSION.RELEASE ?: "",
+            sdkInt = Build.VERSION.SDK_INT,
+            cpuCores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1),
+            primaryAbi = Build.SUPPORTED_ABIS.firstOrNull() ?: "arm64-v8a",
+            totalRamBytes = memInfo.totalMem,
+            availRamBytes = memInfo.availMem,
+            kernelVersion = System.getProperty("os.version") ?: "",
+            gpuInfo = GpuProbe.detectHardware(),
+        )
+    }
+
+    fun readFastStorageStats(prootEnv: PRootEnvironment): StorageStats {
+        val root = prootEnv.filesRoot
+        val statFs = StatFs(root.absolutePath)
+        return StorageStats(
+            appUsedBytes = 0L,
+            rootfsUsedBytes = 0L,
+            aptCacheBytes = 0L,
+            freeBytes = statFs.availableBytes,
+            totalBytes = statFs.totalBytes,
+            isCalculated = false,
+        )
+    }
+
+    fun readStorageStats(
+        prootEnv: PRootEnvironment,
+        isCancelled: () -> Boolean = { false },
+    ): StorageStats {
+        val root = prootEnv.filesRoot
+        val statFs = StatFs(root.absolutePath)
+        val (appUsed, rootfsUsed, cacheBytes) = scanDirectoryUsage(
+            filesRoot = root,
+            rootfsDir = prootEnv.rootfsDir,
+            isCancelled = isCancelled,
+        )
+        return StorageStats(
+            appUsedBytes = appUsed,
+            rootfsUsedBytes = rootfsUsed,
+            aptCacheBytes = cacheBytes,
+            freeBytes = statFs.availableBytes,
+            totalBytes = statFs.totalBytes,
+            isCalculated = !isCancelled(),
+        )
+    }
+
+    internal fun scanDirectoryUsage(
+        filesRoot: File,
+        rootfsDir: File,
+        isCancelled: () -> Boolean = { false },
+    ): Triple<Long, Long, Long> {
+        if (!filesRoot.exists() || isCancelled()) {
+            return Triple(0L, 0L, 0L)
+        }
+        val rootfsPath = rootfsDir.toPath().toAbsolutePath().normalize()
+        val aptCachePath = File(rootfsDir, "var/cache/apt/archives").toPath().toAbsolutePath().normalize()
+        val downloadsPath = File(filesRoot, "downloads").toPath().toAbsolutePath().normalize()
+        val skippedDirs: Set<Path> = setOf(
+            File(rootfsDir, "proc").toPath().toAbsolutePath().normalize(),
+            File(rootfsDir, "sys").toPath().toAbsolutePath().normalize(),
+            File(rootfsDir, "dev").toPath().toAbsolutePath().normalize(),
+        )
+
+        var appUsed = 0L
+        var rootfsUsed = 0L
+        var cacheBytes = 0L
+        var visited = 0
+
+        val stack = ArrayDeque<File>()
+        stack.addLast(filesRoot)
+
+        while (stack.isNotEmpty()) {
+            if ((visited and 0xFF) == 0 && isCancelled()) {
+                break
+            }
+            visited++
+            val current = stack.removeLast()
+            val path = current.toPath().toAbsolutePath().normalize()
+            if (path in skippedDirs) continue
+
+            val attrs = runCatching {
+                Files.readAttributes(path, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+            }.getOrNull() ?: continue
+
+            if (attrs.isSymbolicLink) continue
+
+            if (attrs.isRegularFile) {
+                val size = attrs.size()
+                appUsed += size
+                if (path.startsWith(rootfsPath)) {
+                    rootfsUsed += size
+                }
+                if (path.startsWith(aptCachePath) || path.startsWith(downloadsPath)) {
+                    cacheBytes += size
+                }
+            } else if (attrs.isDirectory) {
+                current.listFiles()?.forEach { child -> stack.addLast(child) }
+            }
+        }
+        return Triple(appUsed, rootfsUsed, cacheBytes)
+    }
+
+    fun formatBytes(bytes: Long): String {
+        if (bytes < 1024L) return "$bytes B"
+        val kb = bytes / 1024.0
+        if (kb < 1024.0) return String.format("%.0f KB", kb)
+        val mb = kb / 1024.0
+        if (mb < 1024.0) return String.format("%.1f MB", mb)
+        val gb = mb / 1024.0
+        return String.format("%.1f GB", gb)
+    }
+}

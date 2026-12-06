@@ -1,0 +1,43 @@
+name: Bug report
+description: Something does not work, Linux fails to install or boot, or rendering/input breaks in Lunixis.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, what you saw.
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device, SoC and Android version
+      placeholder: "Galaxy Z Flip5 (Snapdragon 8 Gen 2, Android 15)"
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Lunixis version and distro
+      placeholder: "Lunixis 0.1.0, Ubuntu 24.04 ARM64"
+    validations:
+      required: true
+  - type: dropdown
+    id: stage
+    attributes:
+      label: Where it happened
+      options:
+        - Rootfs download / extraction
+        - Package install (XFCE4 / tools)
+        - Xlorie / Desktop graphics (Turnip / Zink)
+        - Terminal PTY
+        - External display / Input
+        - Root Chroot / Shizuku
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Error message or logcat (if any)
+      render: text

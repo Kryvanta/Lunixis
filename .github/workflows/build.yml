@@ -1,0 +1,47 @@
+name: Build
+
+# Builds the debug APK, runs unit tests and runs lint only when triggered manually (Actions > Build > Run workflow).
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install NDK and CMake
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.0.12077973" "cmake;3.22.1" >/dev/null
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build debug APK, test & run lint
+        run: |
+          chmod +x gradlew
+          ./gradlew \
+            :core:runtime:testDebugUnitTest \
+            :core:gpu:testDebugUnitTest \
+            :core:input:testDebugUnitTest \
+            :core:session:testDebugUnitTest \
+            :core:display:testDebugUnitTest \
+            :app:testDebugUnitTest \
+            lintDebug \
+            :app:assembleDebug \
+            --no-daemon
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lunixis-${{ github.sha }}
+          path: app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 14
