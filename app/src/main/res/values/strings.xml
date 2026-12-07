@@ -115,6 +115,12 @@
     <string name="btn_install_vi_fonts">Cài font tiếng Việt, locale &amp; bộ gõ Unikey</string>
     <string name="btn_start_ssh">Khởi động máy chủ SSH (cổng 2222)</string>
     <string name="external_touchpad_hint">Đang xuất desktop ra màn hình ngoài. Vuốt trên màn hình điện thoại làm touchpad.</string>
+    <string name="external_trackpad_gestures">1 ngón: di chuyển, chạm = chuột trái; 2 ngón: cuộn, chạm = chuột phải; chạm đúp giữ: kéo thả</string>
+    <string name="trackpad_btn_left">Chuột trái</string>
+    <string name="trackpad_btn_middle">Giữa</string>
+    <string name="trackpad_btn_right">Chuột phải</string>
+    <string name="trackpad_use_phone_screen">Màn điện thoại</string>
+    <string name="trackpad_mode_badge">Trackpad</string>
     <string name="opt_autostart_script">Script tự chạy khi khởi động (.lunixis_autostart.sh)</string>
     <string name="btn_import_custom_rootfs">Nhập rootfs tùy chỉnh (.tar.gz / .tar.xz)</string>
     <string name="opt_import_custom_sub">Chọn tệp nén ARM64 rootfs để giải nén vào distro đang chọn</string>

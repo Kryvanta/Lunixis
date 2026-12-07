@@ -100,6 +100,7 @@ public class LorieView extends SurfaceView implements InputStub {
     private float inputSourceLeft = 0.f, inputSourceTop = 0.f;
     private float inputSourceWidth = 0.f, inputSourceHeight = 0.f;
     private boolean dimensionsFrozen = false;
+    private volatile LorieView keyForwardTarget;
     boolean commitedText = false;
     private final InputConnection mConnection = new BaseInputConnection(this, false) {
         private CharSequence currentComposingText = null;
@@ -915,10 +916,27 @@ public class LorieView extends SurfaceView implements InputStub {
     public void sendLockKeysState(int state) { sendLockKeysState(mNativeContext, state); }
     @FastNative private native void sendLockKeysState(long ptr, int state);
 
-    public boolean sendKeyEvent(int scanCode, int keyCode, boolean keyDown) { return sendKeyEvent(mNativeContext, scanCode, keyCode, keyDown); }
+    public void setKeyForwardTarget(LorieView target) {
+        this.keyForwardTarget = (target == this) ? null : target;
+    }
+
+    public boolean sendKeyEvent(int scanCode, int keyCode, boolean keyDown) {
+        LorieView target = keyForwardTarget;
+        if (target != null) {
+            return target.sendKeyEvent(scanCode, keyCode, keyDown);
+        }
+        return sendKeyEvent(mNativeContext, scanCode, keyCode, keyDown);
+    }
     @FastNative private native boolean sendKeyEvent(long ptr, int scanCode, int keyCode, boolean keyDown);
 
-    public void sendTextEvent(byte[] text) { sendTextEvent(mNativeContext, text); }
+    public void sendTextEvent(byte[] text) {
+        LorieView target = keyForwardTarget;
+        if (target != null) {
+            target.sendTextEvent(text);
+            return;
+        }
+        sendTextEvent(mNativeContext, text);
+    }
     @FastNative private native void sendTextEvent(long ptr, byte[] text);
 
     public boolean requestConnection() { return requestConnection(mNativeContext); }

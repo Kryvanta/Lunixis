@@ -115,11 +115,13 @@ fun DesktopKeyboardBar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             BarButton(keyboardLabel, onClick = onToggleKeyboard)
-            BarButton(
-                if (pointerMode == PointerMode.TOUCHPAD) touchpadLabel else directTouchLabel,
-                highlighted = pointerMode == PointerMode.DIRECT_TOUCH,
-                onClick = onTogglePointerMode,
-            )
+            if (!externalDisplayActive) {
+                BarButton(
+                    if (pointerMode == PointerMode.TOUCHPAD) touchpadLabel else directTouchLabel,
+                    highlighted = pointerMode == PointerMode.DIRECT_TOUCH,
+                    onClick = onTogglePointerMode,
+                )
+            }
             BarButton("LMB", onClick = onLeftClick)
             BarButton("RMB", onClick = onRightClick)
             BarButton("Enter") { tapKey(KeyEvent.KEYCODE_ENTER) }

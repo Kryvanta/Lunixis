@@ -36,6 +36,7 @@ class TouchpadInputHandler(
     private var downTimeMs = 0L
     private var maxPointers = 0
     private var movedBeyondSlop = false
+    private var scrollAccumX = 0f
     private var scrollAccumY = 0f
     private var directDownActive = false
     private var lastTapUpTimeMs = -1L
@@ -216,6 +217,7 @@ class TouchpadInputHandler(
         downTimeMs = timeMs
         maxPointers = pointerCount
         movedBeyondSlop = false
+        scrollAccumX = 0f
         scrollAccumY = 0f
 
         if (pointerCount == 1 &&
@@ -249,13 +251,18 @@ class TouchpadInputHandler(
         }
 
         if (pointerCount >= 2) {
+            scrollAccumX += dx
             scrollAccumY += dy
             val stepPx = 24f
-            if (kotlin.math.abs(scrollAccumY) >= stepPx) {
-                val ticks = (scrollAccumY / stepPx).toInt()
-                scrollAccumY -= ticks * stepPx
-                // Positive vertical finger drag scrolls content down (negative X11 wheel delta).
-                sink.sendMouseWheelEvent(0f, -ticks.toFloat() * 32f)
+            if (kotlin.math.abs(scrollAccumX) >= stepPx || kotlin.math.abs(scrollAccumY) >= stepPx) {
+                val ticksX = (scrollAccumX / stepPx).toInt()
+                val ticksY = (scrollAccumY / stepPx).toInt()
+                scrollAccumX -= ticksX * stepPx
+                scrollAccumY -= ticksY * stepPx
+                if (ticksX != 0 || ticksY != 0) {
+                    // Positive vertical finger drag scrolls content down (negative X11 wheel delta).
+                    sink.sendMouseWheelEvent(-ticksX.toFloat() * 32f, -ticksY.toFloat() * 32f)
+                }
             }
         } else if (pointerCount == 1 && maxPointers == 1) {
             if (dx != 0f || dy != 0f) {
@@ -294,6 +301,7 @@ class TouchpadInputHandler(
         }
         maxPointers = 0
         movedBeyondSlop = false
+        scrollAccumX = 0f
         scrollAccumY = 0f
     }
 

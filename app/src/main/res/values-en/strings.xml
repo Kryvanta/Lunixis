@@ -115,6 +115,12 @@
     <string name="btn_install_vi_fonts">Install Vietnamese fonts, locale &amp; Unikey IME</string>
     <string name="btn_start_ssh">Start SSH server (port 2222)</string>
     <string name="external_touchpad_hint">Outputting desktop to external monitor. Use phone screen as touchpad.</string>
+    <string name="external_trackpad_gestures">1 finger: move, tap = left click; 2 fingers: scroll, tap = right click; double-tap hold: drag</string>
+    <string name="trackpad_btn_left">Left Click</string>
+    <string name="trackpad_btn_middle">Mid</string>
+    <string name="trackpad_btn_right">Right Click</string>
+    <string name="trackpad_use_phone_screen">Phone Screen</string>
+    <string name="trackpad_mode_badge">Trackpad</string>
     <string name="opt_autostart_script">Autostart shell script (.lunixis_autostart.sh)</string>
     <string name="btn_import_custom_rootfs">Import custom rootfs (.tar.gz / .tar.xz)</string>
     <string name="opt_import_custom_sub">Pick an ARM64 rootfs archive to install into active slot</string>

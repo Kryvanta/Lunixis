@@ -2,19 +2,28 @@
 package dev.kryvanta.lunixis
 
 import android.annotation.SuppressLint
+import android.view.MotionEvent
+import android.view.View
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -30,12 +39,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -47,6 +62,7 @@ import dev.kryvanta.koreon.display.X11SessionController
 import dev.kryvanta.koreon.display.X11State
 import dev.kryvanta.koreon.input.DesktopKeyboardBar
 import dev.kryvanta.koreon.input.LorieInputSink
+import dev.kryvanta.koreon.input.PointerMode
 import dev.kryvanta.koreon.input.TouchpadInputHandler
 import dev.kryvanta.koreon.input.X11InputSink
 import kotlinx.coroutines.Dispatchers
@@ -72,6 +88,7 @@ fun DesktopScreen(
     onStopSession: () -> Unit,
 ) {
     val context = LocalContext.current
+    val hostView = LocalView.current
     var internalLorieView by remember { mutableStateOf<LorieView?>(null) }
     var externalLorieView by remember { mutableStateOf<LorieView?>(null) }
     var presentationRef by remember { mutableStateOf<LunixisExternalPresentation?>(null) }
@@ -84,6 +101,13 @@ fun DesktopScreen(
     val ext = if (settings.externalDisplayEnabled) externalDisplay else null
     val activeExternal = ext != null
     val targetLorieView = if (activeExternal) externalLorieView else internalLorieView
+    val effectivePointerMode = if (activeExternal) PointerMode.TOUCHPAD else settings.pointerMode
+
+    DisposableEffect(hostView) {
+        val previous = hostView.keepScreenOn
+        hostView.keepScreenOn = true
+        onDispose { hostView.keepScreenOn = previous }
+    }
 
     LaunchedEffect(settings.showStatsOverlay) {
         if (!settings.showStatsOverlay) {
@@ -101,6 +125,7 @@ fun DesktopScreen(
 
     LaunchedEffect(ext?.displayId, x11State) {
         if (ext == null || x11State !is X11State.Running) {
+            x11Controller.detachView(externalLorieView)
             presentationRef?.dismiss()
             presentationRef = null
             externalLorieView = null
@@ -108,11 +133,13 @@ fun DesktopScreen(
         }
         val displayObj = externalDisplayDetector.findDisplay(ext.displayId)
         if (displayObj == null) {
+            x11Controller.detachView(externalLorieView)
             presentationRef?.dismiss()
             presentationRef = null
             externalLorieView = null
             return@LaunchedEffect
         }
+        x11Controller.detachView(externalLorieView)
         presentationRef?.dismiss()
         val pres = LunixisExternalPresentation(
             context = context,
@@ -135,6 +162,7 @@ fun DesktopScreen(
 
     DisposableEffect(Unit) {
         onDispose {
+            x11Controller.detachView(externalLorieView)
             presentationRef?.dismiss()
             presentationRef = null
         }
@@ -142,6 +170,10 @@ fun DesktopScreen(
 
     fun syncCursorPos(view: LorieView?) {
         view ?: return
+        if (activeExternal) {
+            presentationRef?.syncCursor()
+            return
+        }
         val src = view.inputSourceRect
         val vp = view.inputViewport
         val pt = view.realCursorPosition
@@ -162,11 +194,15 @@ fun DesktopScreen(
         }
     }
 
-    LaunchedEffect(settings.pointerMode, settings.touchpadSensitivity, targetLorieView) {
+    LaunchedEffect(activeExternal, internalLorieView, externalLorieView) {
+        internalLorieView?.setKeyForwardTarget(if (activeExternal) externalLorieView else null)
+    }
+
+    LaunchedEffect(effectivePointerMode, settings.touchpadSensitivity, targetLorieView) {
         val view = targetLorieView ?: return@LaunchedEffect
         inputHandlerRef = TouchpadInputHandler(
             sink = LorieInputSink(view),
-            mode = settings.pointerMode,
+            mode = effectivePointerMode,
             sensitivity = settings.touchpadSensitivity,
         )
     }
@@ -198,8 +234,12 @@ fun DesktopScreen(
         }
     }
     val currentTargetLorieView by rememberUpdatedState(targetLorieView)
+    val currentInputHandler by rememberUpdatedState(inputHandlerRef)
+    val currentActiveExternal by rememberUpdatedState(activeExternal)
+    val currentPresentation by rememberUpdatedState(presentationRef)
     DisposableEffect(x11Controller) {
         onDispose {
+            internalLorieView?.setKeyForwardTarget(null)
             x11Controller.detachView(currentTargetLorieView)
         }
     }
@@ -279,34 +319,58 @@ fun DesktopScreen(
             )
 
             if (ext != null && x11State is X11State.Running) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color(0xFF0A0A0D)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(DeskRadius.Card))
-                            .background(UefiColors.Surface)
-                            .border(1.dp, UefiColors.Border, RoundedCornerShape(DeskRadius.Card))
-                            .padding(horizontal = 24.dp, vertical = 18.dp),
-                    ) {
-                        Text(
-                            text = "${ext.name} (${ext.width}x${ext.height})",
-                            color = UefiColors.Accent,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 13.sp,
+                ExternalTrackpadPanel(
+                    ext = ext,
+                    onToggleKeyboard = { internalLorieView?.toggleKeyboardVisible() },
+                    onSwitchToPhoneScreen = onToggleExternalDisplay,
+                    onTouchInput = { v, event ->
+                        val inputView = currentTargetLorieView ?: return@ExternalTrackpadPanel false
+                        val activeHandler = currentInputHandler ?: return@ExternalTrackpadPanel false
+                        val b = resolveInputBounds(inputView, v.width, v.height)
+                        val handled = activeHandler.onTouchEvent(
+                            event = event,
+                            viewWidth = b.viewW,
+                            viewHeight = b.viewH,
+                            fbWidth = b.fbW,
+                            fbHeight = b.fbH,
+                            viewLeft = b.viewLeft,
+                            viewTop = b.viewTop,
+                            fbLeft = b.fbLeft,
+                            fbTop = b.fbTop,
                         )
-                        Text(
-                            text = stringResource(R.string.external_touchpad_hint),
-                            color = UefiColors.TextMuted,
-                            fontSize = 12.sp,
-                            modifier = Modifier.padding(top = 6.dp),
+                        if (currentActiveExternal) {
+                            currentPresentation?.syncCursor()
+                        }
+                        handled
+                    },
+                    onHardwareMouseInput = { v, event ->
+                        val inputView = currentTargetLorieView ?: return@ExternalTrackpadPanel false
+                        val activeHandler = currentInputHandler ?: return@ExternalTrackpadPanel false
+                        val b = resolveInputBounds(inputView, v.width, v.height)
+                        val handled = activeHandler.handleHardwareMouseEvent(
+                            event = event,
+                            viewWidth = b.viewW,
+                            viewHeight = b.viewH,
+                            fbWidth = b.fbW,
+                            fbHeight = b.fbH,
+                            viewLeft = b.viewLeft,
+                            viewTop = b.viewTop,
+                            fbLeft = b.fbLeft,
+                            fbTop = b.fbTop,
                         )
-                    }
-                }
+                        if (handled && currentActiveExternal) {
+                            currentPresentation?.syncCursor()
+                        }
+                        handled
+                    },
+                    onMouseButton = { button, down ->
+                        val view = currentTargetLorieView ?: return@ExternalTrackpadPanel
+                        view.sendMouseEvent(0f, 0f, button, down, true)
+                        if (currentActiveExternal) {
+                            currentPresentation?.syncCursor()
+                        }
+                    },
+                )
             }
 
             // Draw crisp arrow cursor synced with Xlorie's real cursor position when displaying locally.
@@ -415,14 +479,14 @@ fun DesktopScreen(
         }
 
         DesktopKeyboardBar(
-            pointerMode = settings.pointerMode,
+            pointerMode = effectivePointerMode,
             touchpadLabel = stringResource(R.string.bar_touchpad),
             directTouchLabel = stringResource(R.string.bar_direct_touch),
             keyboardLabel = stringResource(R.string.bar_keyboard),
             terminalLabel = stringResource(R.string.bar_terminal),
             stopLabel = stringResource(R.string.bar_stop),
             onTogglePointerMode = onTogglePointerMode,
-            onToggleKeyboard = { targetLorieView?.toggleKeyboardVisible() },
+            onToggleKeyboard = { internalLorieView?.toggleKeyboardVisible() },
             onOpenTerminal = onOpenTerminal,
             onStopSession = onStopSession,
             onSendKey = { keyCode, down ->
@@ -523,4 +587,240 @@ private fun mapCursorToView(
     val normX = ((cursorX - srcLeft) / srcWidth).coerceIn(0f, 1f)
     val normY = ((cursorY - srcTop) / srcHeight).coerceIn(0f, 1f)
     return (vpLeft + normX * vpWidth) to (vpTop + normY * vpHeight)
+}
+
+@SuppressLint("ClickableViewAccessibility")
+@Composable
+private fun ExternalTrackpadPanel(
+    ext: ExternalDisplayInfo,
+    onToggleKeyboard: () -> Unit,
+    onSwitchToPhoneScreen: () -> Unit,
+    onTouchInput: (View, MotionEvent) -> Boolean,
+    onHardwareMouseInput: (View, MotionEvent) -> Boolean,
+    onMouseButton: (button: Int, down: Boolean) -> Unit,
+) {
+    var activeTouchPoints by remember { mutableStateOf<List<Pair<Float, Float>>>(emptyList()) }
+    val currentOnTouchInput by rememberUpdatedState(onTouchInput)
+    val currentOnHardwareMouseInput by rememberUpdatedState(onHardwareMouseInput)
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF08090C))
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(DeskRadius.Control))
+                .background(UefiColors.Surface)
+                .border(1.dp, UefiColors.Border, RoundedCornerShape(DeskRadius.Control))
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(UefiColors.Success),
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "${ext.name} (${ext.width}x${ext.height})",
+                    color = UefiColors.Accent,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = stringResource(R.string.trackpad_mode_badge),
+                    color = UefiColors.TextMuted,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(UefiColors.SurfaceElevated)
+                    .border(1.dp, UefiColors.BorderMedium, RoundedCornerShape(8.dp))
+                    .clickable(onClick = onToggleKeyboard)
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.bar_keyboard),
+                    color = UefiColors.TextPrimary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(UefiColors.SurfaceSelected)
+                    .border(1.dp, UefiColors.Accent.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                    .clickable(onClick = onSwitchToPhoneScreen)
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.trackpad_use_phone_screen),
+                    color = UefiColors.Accent,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color(0xFF111318))
+                .border(1.dp, UefiColors.BorderMedium, RoundedCornerShape(16.dp)),
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val step = 28.dp.toPx()
+                val dotRadius = 1.2.dp.toPx()
+                val gridColor = Color(0x16FFFFFF)
+                var x = step
+                while (x < size.width) {
+                    var y = step
+                    while (y < size.height) {
+                        drawCircle(color = gridColor, radius = dotRadius, center = Offset(x, y))
+                        y += step
+                    }
+                    x += step
+                }
+                for ((tx, ty) in activeTouchPoints) {
+                    drawCircle(
+                        color = Color(0x2E0A84FF),
+                        radius = 28.dp.toPx(),
+                        center = Offset(tx, ty),
+                    )
+                    drawCircle(
+                        color = Color(0x880A84FF),
+                        radius = 28.dp.toPx(),
+                        center = Offset(tx, ty),
+                        style = Stroke(width = 1.5.dp.toPx()),
+                    )
+                }
+            }
+
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { ctx ->
+                    View(ctx).apply {
+                        setOnTouchListener { v, event ->
+                            activeTouchPoints = when (event.actionMasked) {
+                                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> emptyList()
+                                MotionEvent.ACTION_POINTER_UP -> {
+                                    val upIdx = event.actionIndex
+                                    buildList(event.pointerCount) {
+                                        for (i in 0 until event.pointerCount) {
+                                            if (i != upIdx) add(event.getX(i) to event.getY(i))
+                                        }
+                                    }
+                                }
+                                else -> List(event.pointerCount) { i -> event.getX(i) to event.getY(i) }
+                            }
+                            currentOnTouchInput(v, event)
+                        }
+                        setOnGenericMotionListener { v, event ->
+                            currentOnHardwareMouseInput(v, event)
+                        }
+                    }
+                },
+            )
+
+            Text(
+                text = stringResource(R.string.external_trackpad_gestures),
+                color = UefiColors.TextSubtle,
+                fontSize = 11.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(54.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            TrackpadMouseButton(
+                label = stringResource(R.string.trackpad_btn_left),
+                modifier = Modifier.weight(1f),
+                onStateChange = { down -> onMouseButton(X11InputSink.BUTTON_LEFT, down) },
+            )
+            TrackpadMouseButton(
+                label = stringResource(R.string.trackpad_btn_middle),
+                modifier = Modifier.width(68.dp),
+                onStateChange = { down -> onMouseButton(X11InputSink.BUTTON_MIDDLE, down) },
+            )
+            TrackpadMouseButton(
+                label = stringResource(R.string.trackpad_btn_right),
+                modifier = Modifier.weight(1f),
+                onStateChange = { down -> onMouseButton(X11InputSink.BUTTON_RIGHT, down) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun TrackpadMouseButton(
+    label: String,
+    modifier: Modifier = Modifier,
+    onStateChange: (down: Boolean) -> Unit,
+) {
+    var pressed by remember { mutableStateOf(false) }
+    val currentOnStateChange by rememberUpdatedState(onStateChange)
+
+    DisposableEffect(Unit) {
+        onDispose {
+            if (pressed) {
+                pressed = false
+                currentOnStateChange(false)
+            }
+        }
+    }
+
+    val shape = RoundedCornerShape(12.dp)
+    Box(
+        modifier = modifier
+            .height(54.dp)
+            .clip(shape)
+            .background(if (pressed) UefiColors.SurfaceSelected else UefiColors.SurfaceElevated)
+            .border(
+                width = 1.dp,
+                color = if (pressed) UefiColors.Accent else UefiColors.BorderMedium,
+                shape = shape,
+            )
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    pressed = true
+                    currentOnStateChange(true)
+                    waitForUpOrCancellation()
+                    if (pressed) {
+                        pressed = false
+                        currentOnStateChange(false)
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            color = if (pressed) UefiColors.Accent else UefiColors.TextPrimary,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+        )
+    }
 }
