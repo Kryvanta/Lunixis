@@ -1,11 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Lunixis</string>
-    <string name="uefi_brand">Lunixis UEFI</string>
-    <string name="boot_manager_subtitle">Boot Manager - PRoot ARM64</string>
     <string name="select_os_header">Select operating system</string>
     <string name="target_xfce_title">Linux (Desktop)</string>
-    <string name="target_xfce_sub">Optimized XFCE4 - Browser, Files, Editor, Terminal</string>
     <string name="target_terminal_title">Linux (Terminal)</string>
     <string name="target_terminal_sub">Ubuntu 24.04.5 ARM64 - bash PTY, apt package manager</string>
     <string name="badge_ready">Ready</string>
@@ -14,7 +11,6 @@
     <string name="security_notice">Notice: PRoot runs in userspace under the app UID and is not a security sandbox.</string>
     <string name="autoboot_countdown">Auto-booting in %1$d s (tap to cancel)</string>
     <string name="btn_uefi_setup">UEFI Setup</string>
-    <string name="btn_change">Change</string>
     <string name="btn_boot_now">Boot</string>
     <string name="btn_download_and_boot">Download &amp; Boot</string>
     <string name="btn_retry">Retry</string>
@@ -83,23 +79,8 @@
     <string name="bar_stop">Stop</string>
     <string name="back_home">Boot Menu</string>
     <string name="desktop_starting">Connecting Xlorie and desktop...</string>
-    <string name="help_recommended" formatted="false">Apply tested defaults for this phone: 100% scale, Touchpad mode, and standard PRoot settings.</string>
-    <string name="help_scale">Higher scale enlarges text and panels; lower scale fits more workspace.</string>
     <string name="help_resolution">Auto matches the phone aspect; 720p and 1080p lock the X11 resolution.</string>
-    <string name="help_pointer">Touchpad uses 1-finger move, 1-finger tap for left click, 2-finger tap for right click, and 2-finger drag to scroll.</string>
     <string name="help_sensitivity">Multiplier applied to relative Touchpad pointer movement.</string>
-    <string name="help_filtering">Linear smooths pixels; Nearest keeps sharp pixel edges when scaled.</string>
-    <string name="help_stretch">Stretch desktop output to fill the display instead of preserving aspect ratio.</string>
-    <string name="help_adjust_res">Swap X11 width and height automatically when rotating the device.</string>
-    <string name="help_clipboard">Enable two-way text clipboard sync between Android and X11.</string>
-    <string name="help_seccomp">Sets PROOT_NO_SECCOMP=1 to avoid syscall issues on some Android kernels.</string>
-    <string name="help_safe_mode">Bypass custom env vars and extra PRoot flags when troubleshooting boot failures.</string>
-    <string name="help_extra_env">One KEY=VALUE entry per line passed into the Linux guest environment.</string>
-    <string name="help_extra_proot">Additional command-line flags passed to PRoot at launch.</string>
-    <string name="help_autoboot">Automatically boots the default system after 3s or 5s unless cancelled.</string>
-    <string name="help_default_system">Selects which option is highlighted when opening Lunixis UEFI Boot Manager.</string>
-    <string name="help_storage_refresh">Recalculate actual rootfs and free device storage sizes.</string>
-    <string name="help_storage_clean">Remove cached .deb files in /var/cache/apt/archives and temporary downloads.</string>
     <string name="sec_gpu_accel">GPU Acceleration (Turnip + Zink)</string>
     <string name="opt_gpu_driver">Graphics driver mode</string>
     <string name="btn_install_gpu_tools">Install GPU tools (vulkaninfo / glxinfo)</string>
@@ -140,4 +121,31 @@
     <string name="btn_start_headless">Start Headless Linux background session</string>
     <string name="btn_stop_headless">Stop Headless Linux session</string>
     <string name="opt_headless_sub">Run PRoot / Chroot in Foreground Service without starting Xlorie</string>
+    <string name="sec_dev_ports">Developer Workstation &amp; Listening Ports</string>
+    <string name="btn_start_code_server">Start VS Code Web (code-server :8080)</string>
+    <string name="btn_open_code_server">Open code-server in Browser (127.0.0.1:8080)</string>
+    <string name="btn_refresh_ports">Scan listening ports</string>
+    <string name="no_active_ports">No listening service ports detected yet.</string>
+    <string name="btn_copy_diagnostics">Copy System Diagnostic Report</string>
+    <string name="sec_desktop_env">Desktop Environment</string>
+    <string name="sec_home_bridge">Linux /root File Bridge</string>
+    <string name="btn_import_home_file">Import Android file to /root</string>
+    <string name="home_files_empty">/root is empty (or rootfs not installed yet).</string>
+    <string name="sec_laptop_hub">Laptop Mode Web Hub</string>
+    <string name="btn_start_web_hub">Start Web File &amp; Port Hub</string>
+    <string name="btn_stop_web_hub">Stop Laptop Mode Web Hub</string>
+    <string name="opt_web_hub_sub">Access /root files and active Linux ports from a laptop browser</string>
+    <string name="btn_copy_hub_url">Copy URL: %1$s</string>
+    <string name="sec_software_center">Quick Software Center (1-tap)</string>
+    <string name="tab_apps">Apps &amp; Hub</string>
+    <string name="btn_verify_integrity">Verify rootfs &amp; network integrity</string>
+    <string name="home_up_dir">Go to parent directory</string>
+    <string name="confirm_delete_file_title">Confirm file delete</string>
+    <string name="confirm_delete_file_msg">Are you sure you want to delete %1$s from /root?</string>
+    <string name="btn_view_session_logs">View Session Logs</string>
+    <string name="label_pairing_pin">Pairing PIN</string>
+    <string name="sec_snapshots_backups">Saved Snapshots &amp; Backups</string>
+    <string name="btn_copy_adb_forward_hub">Copy USB command: adb forward tcp:8765 tcp:8765</string>
+    <string name="term_paste">Paste</string>
+    <string name="term_snippets">Snippets</string>
 </resources>

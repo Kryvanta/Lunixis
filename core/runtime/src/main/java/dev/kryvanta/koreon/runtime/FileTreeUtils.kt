@@ -42,3 +42,15 @@ fun deleteTreeNoFollow(dir: File): Boolean {
         true
     }.getOrDefault(false)
 }
+
+/**
+ * Returns true when [candidate]'s canonical path is strictly inside [baseDir]
+ * (or equal to [baseDir] when [allowEqual] is true).
+ */
+fun isWithinDirectory(baseDir: File, candidate: File, allowEqual: Boolean = false): Boolean {
+    val baseCan = runCatching { baseDir.canonicalFile }.getOrNull() ?: return false
+    val candCan = runCatching { candidate.canonicalFile }.getOrNull() ?: return false
+    if (allowEqual && candCan.path == baseCan.path) return true
+    val prefix = baseCan.path.let { if (it.endsWith(File.separator)) it else it + File.separator }
+    return candCan.path.startsWith(prefix)
+}

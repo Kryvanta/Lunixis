@@ -10,6 +10,7 @@ import dev.kryvanta.koreon.gpu.GpuHardwareInfo
 import dev.kryvanta.koreon.gpu.GpuProbe
 import dev.kryvanta.koreon.gpu.GpuVendor
 import java.io.File
+import java.util.Locale
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.Path
@@ -157,10 +158,10 @@ object DeviceProbe {
     fun formatBytes(bytes: Long): String {
         if (bytes < 1024L) return "$bytes B"
         val kb = bytes / 1024.0
-        if (kb < 1024.0) return String.format("%.0f KB", kb)
+        if (kb < 1024.0) return String.format(Locale.US, "%.0f KB", kb)
         val mb = kb / 1024.0
-        if (mb < 1024.0) return String.format("%.1f MB", mb)
+        if (mb < 1024.0) return String.format(Locale.US, "%.1f MB", mb)
         val gb = mb / 1024.0
-        return String.format("%.1f GB", gb)
+        return String.format(Locale.US, "%.1f GB", gb)
     }
 }

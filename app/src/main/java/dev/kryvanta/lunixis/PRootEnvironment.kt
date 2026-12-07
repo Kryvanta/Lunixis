@@ -65,10 +65,7 @@ class PRootEnvironment(context: Context) {
             "usr/sbin", "etc/apt/apt.conf.d", "etc/dpkg/dpkg.cfg.d", "etc/profile.d",
         ).forEach { File(rootfsDir, it).mkdirs() }
 
-        val hasShell = File(rootfsDir, "bin/bash").exists() ||
-            File(rootfsDir, "usr/bin/bash").exists() ||
-            File(rootfsDir, "bin/sh").exists()
-        if (hasShell) {
+        if (DistroRepository.hasGuestShell(rootfsDir)) {
             MesaDriverInstaller.ensureInstalled(appContext, rootfsDir)
         }
 
@@ -322,16 +319,21 @@ class PRootEnvironment(context: Context) {
         return buildCommand(listOf(resolvedGuestShell(), "-c", cmd), settings)
     }
 
-    fun startXfceCommand(settings: LunixisSettings = LunixisSettings()): List<String> {
-        val autostartHook = if (!settings.safeMode) {
-            "if [ -x /root/.lunixis_autostart.sh ]; then (/root/.lunixis_autostart.sh >/tmp/lunixis-autostart.log 2>&1 &); fi; "
-        } else {
-            ""
+    fun installDesktopCommand(settings: LunixisSettings = LunixisSettings()): List<String> {
+        if (settings.desktopEnvironment == DesktopEnvironment.XFCE4) {
+            return installXfceCommand(settings)
         }
+        val cmd = buildDesktopInstallScript(settings.desktopEnvironment, activeDistro.packageManager)
+        return buildCommand(listOf(resolvedGuestShell(), "-c", cmd), settings)
+    }
+
+    fun startDesktopCommand(settings: LunixisSettings = LunixisSettings()): List<String> {
+        val autostartHook = autostartHookScript(settings.safeMode)
+        val sessionCmd = buildDesktopStartScript(settings.desktopEnvironment)
         return buildCommand(
             listOf(
                 resolvedGuestShell(), "-lc",
-                "${audioPreamble(settings)}${autostartHook}dbus-launch --exit-with-session sh -c \"xsetroot -solid '#0E1117' -cursor_name left_ptr; exec startxfce4\"",
+                "${audioPreamble(settings)}${autostartHook}$sessionCmd",
             ),
             settings,
         )
@@ -405,6 +407,20 @@ class PRootEnvironment(context: Context) {
         ),
         settings,
     )
+
+    fun startCodeServerCommand(settings: LunixisSettings = LunixisSettings(), port: Int = 8080): List<String> =
+        guestShellScriptCommand(buildCodeServerStartScript(port), settings)
+
+    fun guestShellScriptCommand(script: String, settings: LunixisSettings = LunixisSettings()): List<String> =
+        buildCommand(listOf(resolvedGuestShell(), "-c", script), settings)
+
+    fun buildChrootUnmountScript(): String = buildString {
+        val q = RootPrivilegeHelper::shellSingleQuote
+        val root = rootfsDir.absolutePath
+        for (rel in listOf("mnt/sdcard", "tmp", "dev/shm", "dev/pts", "dev", "sys", "proc")) {
+            append("umount -l ").append(q("$root/$rel")).append(" >/dev/null 2>&1 || true; ")
+        }
+    }
 
     private fun resolvedGuestShell(): String {
         val preferred = activeDistro.shellPath.trimStart('/')
@@ -756,12 +772,57 @@ class PRootEnvironment(context: Context) {
     }
 
     companion object {
-        fun buildHeadlessCommandScript(safeMode: Boolean): String {
-            val autostart = if (!safeMode) {
-                "if [ -x /root/.lunixis_autostart.sh ]; then (/root/.lunixis_autostart.sh >/tmp/lunixis-autostart.log 2>&1 &); fi; "
+        fun buildDesktopInstallScript(de: DesktopEnvironment, pm: PackageManagerType): String = when (de) {
+            DesktopEnvironment.XFCE4 -> ""
+            DesktopEnvironment.LXQT -> if (pm == PackageManagerType.APK) {
+                "apk update && apk add --no-cache lxqt-desktop openbox qterminal pcmanfm-qt dbus-x11 xsetroot font-dejavu"
             } else {
-                ""
+                "DEBIAN_FRONTEND=noninteractive dpkg --configure -a && apt-get update && " +
+                    "DEBIAN_FRONTEND=noninteractive apt-get install -y --fix-broken --no-install-recommends " +
+                    "lxqt-core openbox qterminal pcmanfm-qt dbus-x11 x11-xserver-utils fonts-dejavu-core"
             }
+            DesktopEnvironment.OPENBOX -> if (pm == PackageManagerType.APK) {
+                "apk update && apk add --no-cache openbox obconf lxterminal tint2 dbus-x11 xsetroot font-dejavu"
+            } else {
+                "DEBIAN_FRONTEND=noninteractive dpkg --configure -a && apt-get update && " +
+                    "DEBIAN_FRONTEND=noninteractive apt-get install -y --fix-broken --no-install-recommends " +
+                    "openbox tint2 lxterminal thunar dbus-x11 x11-xserver-utils fonts-dejavu-core"
+            }
+            DesktopEnvironment.I3 -> if (pm == PackageManagerType.APK) {
+                "apk update && apk add --no-cache i3wm i3status dmenu xfce4-terminal dbus-x11 xsetroot font-dejavu"
+            } else {
+                "DEBIAN_FRONTEND=noninteractive dpkg --configure -a && apt-get update && " +
+                    "DEBIAN_FRONTEND=noninteractive apt-get install -y --fix-broken --no-install-recommends " +
+                    "i3 i3status suckless-tools xfce4-terminal dbus-x11 x11-xserver-utils fonts-dejavu-core"
+            }
+        }
+
+        fun buildDesktopStartScript(de: DesktopEnvironment): String = when (de) {
+            DesktopEnvironment.XFCE4 -> "dbus-launch --exit-with-session sh -c \"xsetroot -solid '#0E1117' -cursor_name left_ptr; exec startxfce4\""
+            DesktopEnvironment.LXQT -> "dbus-launch --exit-with-session sh -c \"xsetroot -solid '#0E1117' -cursor_name left_ptr; exec startlxqt\""
+            DesktopEnvironment.OPENBOX -> "dbus-launch --exit-with-session sh -c \"xsetroot -solid '#0E1117' -cursor_name left_ptr; (tint2 >/tmp/tint2.log 2>&1 &); exec openbox-session\""
+            DesktopEnvironment.I3 -> "dbus-launch --exit-with-session sh -c \"xsetroot -solid '#0E1117' -cursor_name left_ptr; exec i3\""
+        }
+
+        fun buildCodeServerStartScript(port: Int = 8080): String {
+            val safePort = port.coerceIn(1024, 65535)
+            return "if ! command -v code-server >/dev/null 2>&1; then " +
+                "if ! command -v curl >/dev/null 2>&1; then " +
+                "(apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends curl ca-certificates) || " +
+                "(apk update && apk add --no-cache curl ca-certificates); fi && " +
+                "curl -fsSL https://code-server.dev/install.sh | sh; fi && " +
+                "(nohup code-server --bind-addr 127.0.0.1:$safePort --auth none >/tmp/code-server.log 2>&1 </dev/null &) && " +
+                "sleep 1 && echo \"code-server ready at http://127.0.0.1:$safePort\""
+        }
+
+        fun autostartHookScript(safeMode: Boolean): String = if (!safeMode) {
+            "if [ -x /root/.lunixis_autostart.sh ]; then (/root/.lunixis_autostart.sh >/tmp/lunixis-autostart.log 2>&1 &); fi; "
+        } else {
+            ""
+        }
+
+        fun buildHeadlessCommandScript(safeMode: Boolean): String {
+            val autostart = autostartHookScript(safeMode)
             return "${autostart}if command -v sshd >/dev/null 2>&1; then mkdir -p /run/sshd && ssh-keygen -A >/dev/null 2>&1 || true; /usr/sbin/sshd -p 2222 >/tmp/lunixis-sshd.log 2>&1 || true; fi; " +
                 "while true; do sleep 3600; done"
         }
@@ -829,6 +890,8 @@ class PRootEnvironment(context: Context) {
             9997 to "aid_everybody",
         )
 
+        private val WHITESPACE_REGEX = Regex("\\s+")
+
         internal fun parseProcessGids(procSelfStatus: String, currentGid: Int? = null): List<Int> {
             val gids = LinkedHashSet<Int>()
             if (currentGid != null && currentGid > 0) {
@@ -838,7 +901,7 @@ class PRootEnvironment(context: Context) {
                 if (line.startsWith("Groups:")) {
                     line.removePrefix("Groups:")
                         .trim()
-                        .split(Regex("\\s+"))
+                        .split(WHITESPACE_REGEX)
                         .mapNotNull { it.toIntOrNull() }
                         .filter { it > 0 }
                         .forEach { gids.add(it) }

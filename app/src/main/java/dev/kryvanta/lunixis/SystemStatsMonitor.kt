@@ -9,6 +9,12 @@ import android.os.BatteryManager
 import java.io.File
 import java.util.Locale
 
+enum class ThermalState {
+    NORMAL,
+    WARM,
+    HOT,
+}
+
 data class SystemStatsSnapshot(
     val ramUsedMb: Long,
     val ramTotalMb: Long,
@@ -21,6 +27,15 @@ data class SystemStatsSnapshot(
  * Lightweight host resource telemetry reader (RAM, CPU clock, battery thermal) for Lunixis HUD.
  */
 object SystemStatsMonitor {
+
+    fun thermalState(tempC: Float?): ThermalState {
+        if (tempC == null) return ThermalState.NORMAL
+        return when {
+            tempC >= 48.0f -> ThermalState.HOT
+            tempC >= 46.0f -> ThermalState.WARM
+            else -> ThermalState.NORMAL
+        }
+    }
 
     fun sample(context: Context): SystemStatsSnapshot {
         val am = context.getSystemService(ActivityManager::class.java)
@@ -90,6 +105,7 @@ object SystemStatsMonitor {
         if (snapshot.batteryPct != null) {
             parts.add("${snapshot.batteryPct}%")
         }
-        return if (parts.isEmpty()) "Lunixis HUD" else parts.joinToString(" | ")
+        val base = if (parts.isEmpty()) "Lunixis HUD" else parts.joinToString(" | ")
+        return if (thermalState(snapshot.cpuTempC) == ThermalState.HOT) "$base [HOT]" else base
     }
 }

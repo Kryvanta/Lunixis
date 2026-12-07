@@ -31,9 +31,6 @@ class AudioStreamClient(private val port: Int = 4714) {
     private val _isMuted = MutableStateFlow(false)
     val isMuted: StateFlow<Boolean> = _isMuted.asStateFlow()
 
-    private val _isConnected = MutableStateFlow(false)
-    val isConnected: StateFlow<Boolean> = _isConnected.asStateFlow()
-
     fun setMuted(mute: Boolean) {
         muted = mute
         _isMuted.value = mute
@@ -51,7 +48,6 @@ class AudioStreamClient(private val port: Int = 4714) {
     @Synchronized
     fun stop() {
         running = false
-        _isConnected.value = false
         val sock = activeSocket
         activeSocket = null
         runCatching { sock?.close() }
@@ -73,7 +69,6 @@ class AudioStreamClient(private val port: Int = 4714) {
                     }
                     activeSocket = socket
                 }
-                _isConnected.value = true
 
                 val minBuf = AudioTrack.getMinBufferSize(
                     44100,
@@ -128,7 +123,6 @@ class AudioStreamClient(private val port: Int = 4714) {
                     break
                 }
             } finally {
-                _isConnected.value = false
                 runCatching { socket.close() }
                 synchronized(this) {
                     if (activeSocket === socket) {

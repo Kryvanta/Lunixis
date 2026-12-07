@@ -25,9 +25,6 @@ class LunixisExternalPresentation(
     private val onDismissed: () -> Unit,
 ) : Presentation(context, display, android.R.style.Theme_DeviceDefault_NoActionBar_Fullscreen) {
 
-    var lorieView: LorieView? = null
-        private set
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window?.colorMode = ActivityInfo.COLOR_MODE_DEFAULT
@@ -46,7 +43,6 @@ class LunixisExternalPresentation(
             }
             applyConfig(externalCfg)
         }
-        lorieView = view
         root.addView(
             view,
             FrameLayout.LayoutParams(

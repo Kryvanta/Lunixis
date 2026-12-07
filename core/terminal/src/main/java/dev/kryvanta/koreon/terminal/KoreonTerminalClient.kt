@@ -23,7 +23,6 @@ class KoreonTerminalClient(
     private val isAltActive: () -> Boolean,
     private val clearModifiers: () -> Unit,
     private val onSessionFinishedCallback: (finishedSession: TerminalSession, exitStatus: Int) -> Unit,
-    private val onTitleChangedCallback: (String) -> Unit = {},
 ) : TerminalViewClient, TerminalSessionClient {
 
     private var textSizePx = 28
@@ -80,9 +79,7 @@ class KoreonTerminalClient(
         getTerminalView()?.onScreenUpdated()
     }
 
-    override fun onTitleChanged(changedSession: TerminalSession) {
-        onTitleChangedCallback(changedSession.title ?: "")
-    }
+    override fun onTitleChanged(changedSession: TerminalSession) {}
 
     override fun onSessionFinished(finishedSession: TerminalSession) {
         onSessionFinishedCallback(finishedSession, finishedSession.exitStatus)

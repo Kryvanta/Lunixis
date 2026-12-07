@@ -21,6 +21,17 @@ data class DistroEntry(
 )
 
 object DistroCatalog {
+    val UBUNTU_26_04_ARM64 = DistroEntry(
+        id = "ubuntu-26.04-arm64",
+        displayName = "Ubuntu 26.04 LTS (Resolute)",
+        version = "26.04.1",
+        arch = "arm64-v8a",
+        downloadUrl = "https://cdimage.ubuntu.com/ubuntu-base/releases/26.04/release/ubuntu-base-26.04.1-base-arm64.tar.gz",
+        sha256 = "5a1906794ced63a71a8119c3f211ef5f0bbe0a243001b4bbd41fdf80c5b219fd",
+        packageManager = PackageManagerType.APT,
+        shellPath = "/bin/bash",
+    )
+
     val UBUNTU_24_04_ARM64 = DistroEntry(
         id = "ubuntu-24.04-arm64",
         displayName = "Ubuntu 24.04 LTS (Noble)",
@@ -43,6 +54,17 @@ object DistroCatalog {
         shellPath = "/bin/bash",
     )
 
+    val ALPINE_3_22_ARM64 = DistroEntry(
+        id = "alpine-3.22-arm64",
+        displayName = "Alpine Linux 3.22 (Minimal)",
+        version = "3.22.8",
+        arch = "arm64-v8a",
+        downloadUrl = "https://dl-cdn.alpinelinux.org/alpine/v3.22/releases/aarch64/alpine-minirootfs-3.22.8-aarch64.tar.gz",
+        sha256 = "36091efacd083c1cf5a8c837272530bff4fc72db1fbfdef559f52de0d890bca4",
+        packageManager = PackageManagerType.APK,
+        shellPath = "/bin/sh",
+    )
+
     val ALPINE_3_21_ARM64 = DistroEntry(
         id = "alpine-3.21-arm64",
         displayName = "Alpine Linux 3.21 (Minimal)",
@@ -56,7 +78,9 @@ object DistroCatalog {
 
     val ALL: List<DistroEntry> = listOf(
         UBUNTU_24_04_ARM64,
+        UBUNTU_26_04_ARM64,
         UBUNTU_22_04_ARM64,
+        ALPINE_3_22_ARM64,
         ALPINE_3_21_ARM64,
     )
 

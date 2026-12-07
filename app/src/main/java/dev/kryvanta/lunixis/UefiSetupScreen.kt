@@ -1,6 +1,11 @@
 // Koreon. SPDX-License-Identifier: AGPL-3.0-or-later
 package dev.kryvanta.lunixis
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -33,9 +38,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -45,6 +49,7 @@ import dev.kryvanta.koreon.gpu.GpuDriverMode
 import dev.kryvanta.koreon.gpu.GpuProbe
 import dev.kryvanta.koreon.input.PointerMode
 import dev.kryvanta.koreon.runtime.DistroCatalog
+import dev.kryvanta.koreon.session.ListeningPort
 import dev.kryvanta.koreon.session.shizuku.PhantomProcessHelper
 import dev.kryvanta.koreon.session.shizuku.PhantomProcessStatus
 import dev.kryvanta.koreon.session.shizuku.PrivilegeTier
@@ -60,6 +65,7 @@ private enum class SetupTab {
     BOOT,
     STORAGE,
     TOOLS,
+    APPS,
     SAVE_EXIT,
 }
 
@@ -80,7 +86,14 @@ fun UefiSetupScreen(
     toolTaskLog: String? = null,
     headlessRunning: Boolean = false,
     installedDistroIds: Set<String> = emptySet(),
+    installedPackageIds: Set<String> = emptySet(),
     latestBackupPath: String? = null,
+    backupsList: List<RootfsBackupInfo> = emptyList(),
+    listeningPorts: List<ListeningPort> = emptyList(),
+    homeFiles: List<LinuxFileEntry> = emptyList(),
+    homeRelDir: String = "",
+    webHubUrl: String? = null,
+    webHubPin: String? = null,
     onSaveAndExit: (LunixisSettings) -> Unit,
     onSaveAndBoot: (LunixisSettings, BootTarget) -> Unit,
     onDiscard: () -> Unit,
@@ -89,7 +102,16 @@ fun UefiSetupScreen(
     onRefreshStorage: () -> Unit,
     onBackupRootfs: () -> Unit = {},
     onRestoreBackup: () -> Unit = {},
+    onRestoreBackupFile: (RootfsBackupInfo) -> Unit = {},
+    onDeleteBackupFile: (RootfsBackupInfo) -> Unit = {},
     onImportCustomRootfs: () -> Unit = {},
+    onVerifyRootfsIntegrity: (DesktopEnvironment) -> Unit = {},
+    onRefreshHomeFiles: () -> Unit = {},
+    onOpenHomeDir: (String) -> Unit = {},
+    onNavigateHomeUp: () -> Unit = {},
+    onImportFileToHome: () -> Unit = {},
+    onExportHomeFile: (LinuxFileEntry) -> Unit = {},
+    onDeleteHomeFile: (LinuxFileEntry) -> Unit = {},
     onRefreshShizuku: () -> Unit = {},
     onRequestShizukuPermission: () -> Unit = {},
     onDisablePhantomKiller: () -> Unit = {},
@@ -99,16 +121,32 @@ fun UefiSetupScreen(
     onInstallVietnameseFonts: (LunixisSettings) -> Unit = {},
     onStartSshServer: (LunixisSettings) -> Unit = {},
     onToggleHeadless: (LunixisSettings) -> Unit = {},
+    onStartCodeServer: (LunixisSettings) -> Unit = {},
+    onInstallSoftwarePackage: (SoftwarePackage, LunixisSettings) -> Unit = { _, _ -> },
+    onRefreshPorts: () -> Unit = {},
+    onToggleWebHub: () -> Unit = {},
+    onBuildDiagnosticReport: () -> String = { "" },
+    onBuildSessionLogs: () -> String = { "" },
     onRequestStoragePermission: () -> Unit = {},
 ) {
     var draft by remember(initialSettings) { mutableStateOf(initialSettings) }
     var activeTab by remember { mutableStateOf(SetupTab.MAIN) }
     var selectedKey by remember { mutableStateOf("recommended") }
     var showConfirmDelete by remember { mutableStateOf(false) }
+    var pendingDeleteFile by remember { mutableStateOf<LinuxFileEntry?>(null) }
+    var pendingRestoreBackup by remember { mutableStateOf<RootfsBackupInfo?>(null) }
+    var pendingDeleteBackup by remember { mutableStateOf<RootfsBackupInfo?>(null) }
+    var sessionLogsDialogText by remember { mutableStateOf<String?>(null) }
+    val rootContext = LocalContext.current
 
     LaunchedEffect(activeTab) {
-        if (activeTab == SetupTab.STORAGE && !storageStats.isCalculated && !storageScanning) {
-            onRefreshStorage()
+        if (activeTab == SetupTab.STORAGE) {
+            if (!storageStats.isCalculated && !storageScanning) {
+                onRefreshStorage()
+            }
+            onRefreshHomeFiles()
+        } else if (activeTab == SetupTab.APPS) {
+            onRefreshPorts()
         }
     }
 
@@ -166,16 +204,25 @@ fun UefiSetupScreen(
                     )
                     SetupTab.STORAGE -> StorageTabContent(
                         activeDistroName = DistroCatalog.byId(initialSettings.selectedDistroId).displayName,
+                        activeDesktopEnv = draft.desktopEnvironment,
                         installState = installState,
                         storageStats = storageStats,
                         storageScanning = storageScanning,
                         latestBackupPath = latestBackupPath,
+                        backupsList = backupsList,
                         toolTaskRunning = toolTaskRunning,
+                        homeFiles = homeFiles,
+                        homeRelDir = homeRelDir,
                         selectedKey = selectedKey,
                         onFocus = { selectedKey = it },
                         onRefresh = {
                             selectedKey = "storage_refresh"
                             onRefreshStorage()
+                            onRefreshHomeFiles()
+                        },
+                        onVerifyIntegrity = {
+                            selectedKey = "storage_verify"
+                            onVerifyRootfsIntegrity(draft.desktopEnvironment)
                         },
                         onCleanCaches = {
                             selectedKey = "storage_clean"
@@ -189,10 +236,17 @@ fun UefiSetupScreen(
                             selectedKey = "storage_restore"
                             onRestoreBackup()
                         },
+                        onRestoreBackupFile = { pendingRestoreBackup = it },
+                        onDeleteBackupFile = { pendingDeleteBackup = it },
                         onImportCustomRootfs = {
                             selectedKey = "storage_import"
                             onImportCustomRootfs()
                         },
+                        onImportFileToHome = onImportFileToHome,
+                        onOpenHomeDir = onOpenHomeDir,
+                        onNavigateHomeUp = onNavigateHomeUp,
+                        onExportHomeFile = onExportHomeFile,
+                        onDeleteHomeFile = { entry -> pendingDeleteFile = entry },
                         onRequestDelete = {
                             selectedKey = "storage_delete"
                             showConfirmDelete = true
@@ -220,11 +274,28 @@ fun UefiSetupScreen(
                         onRunGpuDiagnostics = { onRunGpuDiagnostics(draft) },
                         onInstallAudioTools = { onInstallAudioTools(draft) },
                         onInstallVietnameseFonts = { onInstallVietnameseFonts(draft) },
-                        onStartSshServer = { onStartSshServer(draft) },
                         onToggleHeadless = { onToggleHeadless(draft) },
+                        onBuildDiagnosticReport = onBuildDiagnosticReport,
+                        onShowSessionLogs = { sessionLogsDialogText = onBuildSessionLogs().ifBlank { "(No logs captured yet)" } },
                         onRequestStoragePermission = onRequestStoragePermission,
                     )
+                    SetupTab.APPS -> AppsTabContent(
+                        toolTaskRunning = toolTaskRunning,
+                        toolTaskLog = toolTaskLog,
+                        installedPackageIds = installedPackageIds,
+                        listeningPorts = listeningPorts,
+                        webHubUrl = webHubUrl,
+                        webHubPin = webHubPin,
+                        selectedKey = selectedKey,
+                        onFocus = { selectedKey = it },
+                        onStartSshServer = { onStartSshServer(draft) },
+                        onStartCodeServer = { onStartCodeServer(draft) },
+                        onInstallSoftwarePackage = { pkg -> onInstallSoftwarePackage(pkg, draft) },
+                        onRefreshPorts = onRefreshPorts,
+                        onToggleWebHub = onToggleWebHub,
+                    )
                     SetupTab.SAVE_EXIT -> SaveExitTabContent(
+                        desktopEnv = draft.desktopEnvironment,
                         selectedKey = selectedKey,
                         onFocus = { selectedKey = it },
                         onSaveAndExit = { onSaveAndExit(draft) },
@@ -289,6 +360,122 @@ fun UefiSetupScreen(
             },
         )
     }
+
+    val deleteEntry = pendingDeleteFile
+    if (deleteEntry != null) {
+        AlertDialog(
+            containerColor = UefiColors.SurfaceElevated,
+            titleContentColor = UefiColors.TextPrimary,
+            textContentColor = UefiColors.TextMuted,
+            onDismissRequest = { pendingDeleteFile = null },
+            title = { Text(stringResource(R.string.confirm_delete_file_title), fontWeight = FontWeight.SemiBold) },
+            text = { Text(stringResource(R.string.confirm_delete_file_msg, deleteEntry.name)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingDeleteFile = null
+                        onDeleteHomeFile(deleteEntry)
+                    },
+                ) {
+                    Text(stringResource(R.string.btn_confirm), color = UefiColors.Error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteFile = null }) {
+                    Text(stringResource(R.string.btn_cancel), color = UefiColors.TextPrimary)
+                }
+            },
+        )
+    }
+
+    val restoreBk = pendingRestoreBackup
+    if (restoreBk != null) {
+        AlertDialog(
+            containerColor = UefiColors.SurfaceElevated,
+            titleContentColor = UefiColors.TextPrimary,
+            textContentColor = UefiColors.TextMuted,
+            onDismissRequest = { pendingRestoreBackup = null },
+            title = { Text(stringResource(R.string.btn_restore_rootfs), fontWeight = FontWeight.SemiBold) },
+            text = { Text(restoreBk.name) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingRestoreBackup = null
+                        onRestoreBackupFile(restoreBk)
+                    },
+                ) {
+                    Text(stringResource(R.string.btn_confirm), color = UefiColors.Accent)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingRestoreBackup = null }) {
+                    Text(stringResource(R.string.btn_cancel), color = UefiColors.TextPrimary)
+                }
+            },
+        )
+    }
+
+    val deleteBk = pendingDeleteBackup
+    if (deleteBk != null) {
+        AlertDialog(
+            containerColor = UefiColors.SurfaceElevated,
+            titleContentColor = UefiColors.TextPrimary,
+            textContentColor = UefiColors.TextMuted,
+            onDismissRequest = { pendingDeleteBackup = null },
+            title = { Text(stringResource(R.string.confirm_delete_file_title), fontWeight = FontWeight.SemiBold) },
+            text = { Text(deleteBk.name) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingDeleteBackup = null
+                        onDeleteBackupFile(deleteBk)
+                    },
+                ) {
+                    Text(stringResource(R.string.btn_confirm), color = UefiColors.Error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteBackup = null }) {
+                    Text(stringResource(R.string.btn_cancel), color = UefiColors.TextPrimary)
+                }
+            },
+        )
+    }
+
+    val logsText = sessionLogsDialogText
+    if (logsText != null) {
+        AlertDialog(
+            containerColor = UefiColors.SurfaceElevated,
+            titleContentColor = UefiColors.TextPrimary,
+            textContentColor = UefiColors.TextMuted,
+            onDismissRequest = { sessionLogsDialogText = null },
+            title = { Text(stringResource(R.string.btn_view_session_logs), fontWeight = FontWeight.SemiBold) },
+            text = {
+                Text(
+                    text = logsText,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp,
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        copyToClipboard(rootContext, logsText)
+                        sessionLogsDialogText = null
+                    },
+                ) {
+                    Text(stringResource(R.string.btn_copy_output), color = UefiColors.Accent)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { sessionLogsDialogText = null }) {
+                    Text(stringResource(R.string.btn_cancel), color = UefiColors.TextPrimary)
+                }
+            },
+        )
+    }
 }
 
 @Composable
@@ -302,6 +489,7 @@ private fun SetupTabRow(
         SetupTab.BOOT to stringResource(R.string.tab_boot),
         SetupTab.STORAGE to stringResource(R.string.tab_storage),
         SetupTab.TOOLS to stringResource(R.string.tab_tools),
+        SetupTab.APPS to stringResource(R.string.tab_apps),
         SetupTab.SAVE_EXIT to stringResource(R.string.tab_save_exit),
     )
     Row(
@@ -774,23 +962,47 @@ private fun BootTabContent(
             }
         }
     }
+
+    UefiSectionLabel(stringResource(R.string.sec_desktop_env))
+    UefiCard(cornerRadius = DeskRadius.Card, padding = 12.dp) {
+        UefiSegmentedControl(
+            options = DesktopEnvironment.entries.map { it to it.label },
+            selected = draft.desktopEnvironment,
+            onSelected = {
+                onFocus("desktop_env")
+                onUpdate(draft.copy(desktopEnvironment = it))
+            },
+        )
+    }
 }
 
 @Composable
 private fun StorageTabContent(
     activeDistroName: String,
+    activeDesktopEnv: DesktopEnvironment,
     installState: InstallState,
     storageStats: StorageStats,
     storageScanning: Boolean,
     latestBackupPath: String?,
+    backupsList: List<RootfsBackupInfo>,
     toolTaskRunning: Boolean,
+    homeFiles: List<LinuxFileEntry>,
+    homeRelDir: String,
     selectedKey: String,
     onFocus: (String) -> Unit,
     onRefresh: () -> Unit,
+    onVerifyIntegrity: () -> Unit,
     onCleanCaches: () -> Unit,
     onBackupRootfs: () -> Unit,
     onRestoreBackup: () -> Unit,
+    onRestoreBackupFile: (RootfsBackupInfo) -> Unit,
+    onDeleteBackupFile: (RootfsBackupInfo) -> Unit,
     onImportCustomRootfs: () -> Unit,
+    onImportFileToHome: () -> Unit,
+    onOpenHomeDir: (String) -> Unit,
+    onNavigateHomeUp: () -> Unit,
+    onExportHomeFile: (LinuxFileEntry) -> Unit,
+    onDeleteHomeFile: (LinuxFileEntry) -> Unit,
     onRequestDelete: () -> Unit,
 ) {
     val isPending = !storageStats.isCalculated || storageScanning
@@ -843,8 +1055,8 @@ private fun StorageTabContent(
         UefiDivider()
         val ready = installState as? InstallState.Ready
         InfoLine(
-            "XFCE4 Desktop",
-            if (ready?.xfceInstalled == true) stringResource(R.string.badge_ready) else stringResource(R.string.status_not_installed),
+            "${activeDesktopEnv.label} Desktop",
+            if (ready?.isDesktopReady(activeDesktopEnv) == true) stringResource(R.string.badge_ready) else stringResource(R.string.status_not_installed),
         )
     }
 
@@ -855,6 +1067,12 @@ private fun StorageTabContent(
                 selected = selectedKey == "storage_refresh",
                 onSelect = onRefresh,
                 control = { RefreshIcon(tint = UefiColors.Accent, size = 16.dp) },
+            )
+            UefiSettingRow(
+                title = stringResource(R.string.btn_verify_integrity),
+                selected = selectedKey == "storage_verify",
+                onSelect = onVerifyIntegrity,
+                control = { ChevronRightIcon(tint = UefiColors.Accent, size = 16.dp) },
             )
             UefiSettingRow(
                 title = stringResource(R.string.btn_clean_cache),
@@ -892,9 +1110,107 @@ private fun StorageTabContent(
             )
         }
     }
+
+    UefiSectionLabel(stringResource(R.string.sec_snapshots_backups))
+    UefiCard(cornerRadius = DeskRadius.Card, padding = 12.dp) {
+        if (backupsList.isEmpty()) {
+            Text(
+                text = stringResource(R.string.no_backup_found),
+                color = UefiColors.TextMuted,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+        } else {
+            val fmt = remember { SimpleDateFormat("dd/MM HH:mm", Locale.getDefault()) }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (bk in backupsList) {
+                    UefiSettingRow(
+                        title = bk.name,
+                        subtitle = "${DeviceProbe.formatBytes(bk.sizeBytes)} - ${fmt.format(Date(bk.modifiedMs))}",
+                        selected = selectedKey == "bk_${bk.name}",
+                        onSelect = {
+                            onFocus("bk_${bk.name}")
+                            onRestoreBackupFile(bk)
+                        },
+                        control = {
+                            Text(
+                                text = "Del",
+                                color = UefiColors.Error,
+                                fontSize = 11.sp,
+                                modifier = Modifier
+                                    .clickable { onDeleteBackupFile(bk) }
+                                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                            )
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    val dirTitle = if (homeRelDir.isEmpty()) stringResource(R.string.sec_home_bridge) else "/root/$homeRelDir"
+    UefiSectionLabel(dirTitle)
+    UefiCard(cornerRadius = DeskRadius.Card, padding = 12.dp) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            UefiSettingRow(
+                title = stringResource(R.string.btn_import_home_file),
+                selected = selectedKey == "home_import",
+                onSelect = {
+                    onFocus("home_import")
+                    onImportFileToHome()
+                },
+                control = { ChevronRightIcon(tint = UefiColors.Accent, size = 16.dp) },
+            )
+            if (homeRelDir.isNotEmpty()) {
+                UefiSettingRow(
+                    title = "../",
+                    subtitle = stringResource(R.string.home_up_dir),
+                    selected = selectedKey == "home_up",
+                    onSelect = {
+                        onFocus("home_up")
+                        onNavigateHomeUp()
+                    },
+                    control = { ChevronRightIcon(tint = UefiColors.TextMuted, size = 16.dp) },
+                )
+            }
+            if (homeFiles.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.home_files_empty),
+                    color = UefiColors.TextMuted,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
+            } else {
+                for (entry in homeFiles.take(30)) {
+                    UefiSettingRow(
+                        title = entry.name + if (entry.isDirectory) "/" else "",
+                        subtitle = if (entry.isDirectory) "DIR" else DeviceProbe.formatBytes(entry.sizeBytes),
+                        selected = selectedKey == "home_${entry.name}",
+                        onSelect = {
+                            onFocus("home_${entry.name}")
+                            if (entry.isDirectory) {
+                                onOpenHomeDir(entry.name)
+                            } else {
+                                onExportHomeFile(entry)
+                            }
+                        },
+                        control = {
+                            Text(
+                                text = "Del",
+                                color = UefiColors.Error,
+                                fontSize = 11.sp,
+                                modifier = Modifier
+                                    .clickable { onDeleteHomeFile(entry) }
+                                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                            )
+                        },
+                    )
+                }
+            }
+        }
+    }
 }
 
-@Suppress("DEPRECATION")
 @Composable
 private fun ToolsTabContent(
     draft: LunixisSettings,
@@ -918,11 +1234,12 @@ private fun ToolsTabContent(
     onRunGpuDiagnostics: () -> Unit,
     onInstallAudioTools: () -> Unit,
     onInstallVietnameseFonts: () -> Unit,
-    onStartSshServer: () -> Unit,
     onToggleHeadless: () -> Unit,
+    onBuildDiagnosticReport: () -> String,
+    onShowSessionLogs: () -> Unit,
     onRequestStoragePermission: () -> Unit,
 ) {
-    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
     val resolvedGpu = GpuProbe.resolveConfig(
         requestedMode = draft.gpuDriverMode,
         hardware = hardwareInfo.gpuInfo,
@@ -1019,7 +1336,7 @@ private fun ToolsTabContent(
             Spacer(modifier = Modifier.height(8.dp))
             UefiSecondaryButton(
                 text = stringResource(R.string.btn_copy_output),
-                onClick = { clipboard.setText(AnnotatedString(gpuDiagOutput)) },
+                onClick = { copyToClipboard(context, gpuDiagOutput) },
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -1027,12 +1344,7 @@ private fun ToolsTabContent(
 
     UefiSectionLabel(stringResource(R.string.sec_shizuku_phantom))
     UefiCard(cornerRadius = DeskRadius.Card, padding = 14.dp) {
-        val tierLabel = when (privilegeTier) {
-            PrivilegeTier.ROOT -> "Root (uid 0)"
-            PrivilegeTier.SHIZUKU -> "Shizuku (uid 2000)"
-            PrivilegeTier.NONE -> "Non-Root"
-        }
-        InfoLine(stringResource(R.string.label_privilege_tier), tierLabel)
+        InfoLine(stringResource(R.string.label_privilege_tier), privilegeTier.displayLabel(includeUid = true))
         UefiDivider()
         val shizukuLabel = when (shizukuState) {
             ShizukuState.Ready -> "Sẵn sàng"
@@ -1104,7 +1416,7 @@ private fun ToolsTabContent(
             )
             UefiSecondaryButton(
                 text = stringResource(R.string.btn_copy_adb),
-                onClick = { clipboard.setText(AnnotatedString(adbCmd)) },
+                onClick = { copyToClipboard(context, adbCmd) },
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -1157,15 +1469,6 @@ private fun ToolsTabContent(
                 control = { ChevronRightIcon(tint = UefiColors.Accent, size = 16.dp) },
             )
             UefiSettingRow(
-                title = stringResource(R.string.btn_start_ssh),
-                selected = selectedKey == "start_ssh",
-                onSelect = {
-                    onFocus("start_ssh")
-                    onStartSshServer()
-                },
-                control = { ChevronRightIcon(tint = UefiColors.Accent, size = 16.dp) },
-            )
-            UefiSettingRow(
                 title = stringResource(if (headlessRunning) R.string.btn_stop_headless else R.string.btn_start_headless),
                 subtitle = stringResource(R.string.opt_headless_sub),
                 selected = selectedKey == "headless",
@@ -1175,12 +1478,203 @@ private fun ToolsTabContent(
                 },
                 control = { ChevronRightIcon(tint = if (headlessRunning) UefiColors.Error else UefiColors.Accent, size = 16.dp) },
             )
+            UefiSettingRow(
+                title = stringResource(R.string.btn_view_session_logs),
+                selected = selectedKey == "session_logs",
+                onSelect = {
+                    onFocus("session_logs")
+                    onShowSessionLogs()
+                },
+                control = { ChevronRightIcon(tint = UefiColors.Accent, size = 16.dp) },
+            )
+        }
+    }
+
+    UefiSecondaryButton(
+        text = stringResource(R.string.btn_copy_diagnostics),
+        onClick = {
+            onFocus("copy_diag")
+            val report = onBuildDiagnosticReport()
+            if (report.isNotBlank()) {
+                copyToClipboard(context, report)
+            }
+        },
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+@Composable
+private fun AppsTabContent(
+    toolTaskRunning: Boolean,
+    toolTaskLog: String?,
+    installedPackageIds: Set<String>,
+    listeningPorts: List<ListeningPort>,
+    webHubUrl: String?,
+    webHubPin: String?,
+    selectedKey: String,
+    onFocus: (String) -> Unit,
+    onStartSshServer: () -> Unit,
+    onStartCodeServer: () -> Unit,
+    onInstallSoftwarePackage: (SoftwarePackage) -> Unit,
+    onRefreshPorts: () -> Unit,
+    onToggleWebHub: () -> Unit,
+) {
+    val context = LocalContext.current
+
+    UefiSectionLabel(stringResource(R.string.sec_laptop_hub))
+    UefiCard(cornerRadius = DeskRadius.Card, padding = 12.dp) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            UefiSettingRow(
+                title = stringResource(if (webHubUrl != null) R.string.btn_stop_web_hub else R.string.btn_start_web_hub),
+                subtitle = webHubUrl ?: stringResource(R.string.opt_web_hub_sub),
+                selected = selectedKey == "web_hub",
+                onSelect = {
+                    onFocus("web_hub")
+                    onToggleWebHub()
+                },
+                control = {
+                    UefiToggle(webHubUrl != null) {
+                        onFocus("web_hub")
+                        onToggleWebHub()
+                    }
+                },
+            )
+            if (webHubUrl != null) {
+                if (!webHubPin.isNullOrBlank()) {
+                    InfoLine(stringResource(R.string.label_pairing_pin), webHubPin)
+                }
+                UefiSecondaryButton(
+                    text = stringResource(R.string.btn_copy_hub_url, webHubUrl),
+                    onClick = { copyToClipboard(context, webHubUrl) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                UefiSecondaryButton(
+                    text = stringResource(R.string.btn_copy_adb_forward_hub),
+                    onClick = { copyToClipboard(context, "adb forward tcp:8765 tcp:8765") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
+
+    UefiSectionLabel(stringResource(R.string.sec_dev_ports))
+    UefiCard(cornerRadius = DeskRadius.Card, padding = 12.dp) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            UefiSettingRow(
+                title = stringResource(R.string.btn_start_ssh),
+                selected = selectedKey == "start_ssh",
+                onSelect = {
+                    onFocus("start_ssh")
+                    onStartSshServer()
+                },
+                control = { ChevronRightIcon(tint = UefiColors.Accent, size = 16.dp) },
+            )
+            UefiSettingRow(
+                title = stringResource(R.string.btn_start_code_server),
+                selected = selectedKey == "code_server",
+                onSelect = {
+                    onFocus("code_server")
+                    onStartCodeServer()
+                },
+                control = { ChevronRightIcon(tint = UefiColors.Accent, size = 16.dp) },
+            )
+            UefiSettingRow(
+                title = stringResource(R.string.btn_open_code_server),
+                selected = selectedKey == "open_code_server",
+                onSelect = {
+                    onFocus("open_code_server")
+                    runCatching {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("http://127.0.0.1:8080")))
+                    }
+                },
+                control = { ChevronRightIcon(tint = UefiColors.Accent, size = 16.dp) },
+            )
+            UefiSettingRow(
+                title = stringResource(R.string.btn_refresh_ports),
+                selected = selectedKey == "refresh_ports",
+                onSelect = {
+                    onFocus("refresh_ports")
+                    onRefreshPorts()
+                },
+                control = { RefreshIcon(tint = UefiColors.Accent, size = 16.dp) },
+            )
+            if (listeningPorts.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.no_active_ports),
+                    color = UefiColors.TextMuted,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
+            } else {
+                for (item in listeningPorts) {
+                    UefiSettingRow(
+                        title = "127.0.0.1:${item.port} (${item.protocol.uppercase()})",
+                        subtitle = item.serviceLabel,
+                        selected = selectedKey == "port_${item.port}",
+                        onSelect = {
+                            onFocus("port_${item.port}")
+                            if (item.isHttpLike) {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Intent.ACTION_VIEW, Uri.parse("http://127.0.0.1:${item.port}")),
+                                    )
+                                }
+                            } else {
+                                copyToClipboard(context, "127.0.0.1:${item.port}")
+                            }
+                        },
+                        control = { ChevronRightIcon(tint = UefiColors.Success, size = 14.dp) },
+                    )
+                }
+            }
+        }
+    }
+
+    UefiSectionLabel(stringResource(R.string.sec_software_center))
+    if (toolTaskLog != null) {
+        UefiCard(cornerRadius = DeskRadius.Card, padding = 10.dp) {
+            Text(
+                text = toolTaskLog,
+                color = UefiColors.TextMuted,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 11.sp,
+                lineHeight = 15.sp,
+            )
+        }
+    }
+    UefiCard(cornerRadius = DeskRadius.Card, padding = 12.dp) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (pkg in SoftwareCatalog.ALL) {
+                val installed = pkg.id in installedPackageIds
+                UefiSettingRow(
+                    title = pkg.name,
+                    subtitle = pkg.description,
+                    selected = selectedKey == "pkg_${pkg.id}",
+                    onSelect = {
+                        onFocus("pkg_${pkg.id}")
+                        onInstallSoftwarePackage(pkg)
+                    },
+                    control = {
+                        if (installed) {
+                            Text(
+                                text = stringResource(R.string.badge_ready),
+                                color = UefiColors.Success,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        } else {
+                            ChevronRightIcon(tint = UefiColors.Accent, size = 16.dp)
+                        }
+                    },
+                )
+            }
         }
     }
 }
 
 @Composable
 private fun SaveExitTabContent(
+    desktopEnv: DesktopEnvironment,
     selectedKey: String,
     onFocus: (String) -> Unit,
     onSaveAndExit: () -> Unit,
@@ -1222,7 +1716,7 @@ private fun SaveExitTabContent(
     UefiCard(cornerRadius = DeskRadius.Card, padding = 12.dp) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             UefiSettingRow(
-                title = stringResource(R.string.target_xfce_title),
+                title = "${desktopEnv.label} Desktop",
                 subtitle = stringResource(R.string.save_boot_now),
                 selected = selectedKey == "override_xfce",
                 onSelect = { onBootOverride(BootTarget.DESKTOP_XFCE) },
@@ -1267,3 +1761,8 @@ private fun uefiTextFieldColors() = OutlinedTextFieldDefaults.colors(
     focusedBorderColor = UefiColors.Accent,
     unfocusedBorderColor = UefiColors.Border,
 )
+
+private fun copyToClipboard(context: Context, text: String) {
+    val cm = context.getSystemService(ClipboardManager::class.java) ?: return
+    cm.setPrimaryClip(ClipData.newPlainText("lunixis", text))
+}

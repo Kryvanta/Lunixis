@@ -8,6 +8,13 @@ enum class PrivilegeTier {
     ROOT,
     SHIZUKU,
     NONE,
+    ;
+
+    fun displayLabel(includeUid: Boolean = false): String = when (this) {
+        ROOT -> if (includeUid) "Root (uid 0)" else "Root"
+        SHIZUKU -> if (includeUid) "Shizuku (uid 2000)" else "Shizuku"
+        NONE -> "Non-Root"
+    }
 }
 
 /**

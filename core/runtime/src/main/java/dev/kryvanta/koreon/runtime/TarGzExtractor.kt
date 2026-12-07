@@ -14,14 +14,21 @@ import java.util.zip.GZIPInputStream
 
 class ArchiveSecurityException(message: String) : IOException(message)
 
-interface TarFileOps {
-    fun chmod(file: File, mode: Int)
-    fun createSymlink(linkFile: File, target: String)
-    fun createHardlink(linkFile: File, existingFile: File)
-}
+data class ExtractProgress(
+    val entriesExtracted: Int,
+    val currentEntry: String,
+)
 
-object AndroidTarFileOps : TarFileOps {
-    override fun chmod(file: File, mode: Int) {
+/**
+ * Hardened .tar.gz extractor for Linux rootfs archives.
+ * Enforces path-traversal prevention, symlink/hardlink confinement inside [targetDir],
+ * and entry/byte limits against archive bombs.
+ */
+class TarGzExtractor(
+    private val maxEntries: Int = 250_000,
+    private val maxTotalBytes: Long = 4L * 1024L * 1024L * 1024L,
+) {
+    private fun chmod(file: File, mode: Int) {
         try {
             Os.chmod(file.absolutePath, mode and 0x0FFF)
         } catch (_: Throwable) {
@@ -31,47 +38,29 @@ object AndroidTarFileOps : TarFileOps {
         }
     }
 
-    override fun createSymlink(linkFile: File, target: String) {
+    private fun createSymlink(linkFile: File, target: String) {
         if (linkFile.exists() || Files.isSymbolicLink(linkFile.toPath())) {
             linkFile.delete()
         }
-        try {
-            Os.symlink(target, linkFile.absolutePath)
-        } catch (e: Throwable) {
-            if (e is LinkageError || (e is RuntimeException && e.message?.contains("not mocked") == true)) {
-                Files.createSymbolicLink(linkFile.toPath(), java.nio.file.Paths.get(target))
-            } else {
-                throw e
-            }
-        }
+        Os.symlink(target, linkFile.absolutePath)
     }
 
-    override fun createHardlink(linkFile: File, existingFile: File) {
+    private fun createHardlink(linkFile: File, existingFile: File) {
         if (linkFile.exists() || Files.isSymbolicLink(linkFile.toPath())) {
             linkFile.delete()
         }
         try {
             Os.link(existingFile.absolutePath, linkFile.absolutePath)
         } catch (e: Throwable) {
-            when {
-                e is ErrnoException || e is SecurityException || e is UnsupportedOperationException -> {
-                    copyHardlinkFallback(linkFile, existingFile)
-                }
-                e is LinkageError || (e is RuntimeException && e.message?.contains("not mocked") == true) -> {
-                    try {
-                        Files.createLink(linkFile.toPath(), existingFile.toPath())
-                    } catch (_: IOException) {
-                        copyHardlinkFallback(linkFile, existingFile)
-                    } catch (_: UnsupportedOperationException) {
-                        copyHardlinkFallback(linkFile, existingFile)
-                    }
-                }
-                else -> throw e
+            if (e is ErrnoException || e is SecurityException || e is UnsupportedOperationException) {
+                copyHardlinkFallback(linkFile, existingFile)
+            } else {
+                throw e
             }
         }
     }
 
-    internal fun copyHardlinkFallback(linkFile: File, existingFile: File) {
+    private fun copyHardlinkFallback(linkFile: File, existingFile: File) {
         val existingPath = existingFile.toPath()
         if (Files.isSymbolicLink(existingPath)) {
             val target = Files.readSymbolicLink(existingPath).toString()
@@ -88,24 +77,6 @@ object AndroidTarFileOps : TarFileOps {
             }
         }
     }
-}
-
-data class ExtractProgress(
-    val entriesExtracted: Int,
-    val bytesExtracted: Long,
-    val currentEntry: String,
-)
-
-/**
- * Hardened .tar.gz extractor for Linux rootfs archives.
- * Enforces path-traversal prevention, symlink/hardlink confinement inside [targetDir],
- * and entry/byte limits against archive bombs.
- */
-class TarGzExtractor(
-    private val maxEntries: Int = 250_000,
-    private val maxTotalBytes: Long = 4L * 1024L * 1024L * 1024L,
-    private val fileOps: TarFileOps = AndroidTarFileOps,
-) {
     fun extract(
         archiveFile: File,
         targetDir: File,
@@ -229,12 +200,12 @@ class TarGzExtractor(
                             copyExact(gz, out, size, ioBuffer, isCancelled)
                         }
                         skipPadding(gz, size, ioBuffer)
-                        fileOps.chmod(destFile, mode)
+                        chmod(destFile, mode)
                     }
                     '2' -> {
                         validateSymlinkTarget(rootPath, destPath, rawLinkName)
                         destFile.parentFile?.mkdirs()
-                        fileOps.createSymlink(destFile, rawLinkName)
+                        createSymlink(destFile, rawLinkName)
                         skipPayload(gz, size, ioBuffer)
                     }
                     '1' -> {
@@ -248,7 +219,7 @@ class TarGzExtractor(
                         }
                         ensureSafeAncestors(rootPath, realRoot, linkTarget)
                         destFile.parentFile?.mkdirs()
-                        fileOps.createHardlink(destFile, linkTarget.toFile())
+                        createHardlink(destFile, linkTarget.toFile())
                         skipPayload(gz, size, ioBuffer)
                     }
                     else -> {
@@ -258,17 +229,17 @@ class TarGzExtractor(
                 }
 
                 if (entries % 200 == 0) {
-                    onProgress(ExtractProgress(entries, totalBytes, lastEntry))
+                    onProgress(ExtractProgress(entries, lastEntry))
                 }
             }
         }
 
         // Apply directory permissions bottom-up so read-only dirs do not block child extraction.
         for ((dir, mode) in pendingDirModes.asReversed()) {
-            fileOps.chmod(dir, mode)
+            chmod(dir, mode)
         }
 
-        val finalProgress = ExtractProgress(entries, totalBytes, lastEntry)
+        val finalProgress = ExtractProgress(entries, lastEntry)
         onProgress(finalProgress)
         return finalProgress
     }

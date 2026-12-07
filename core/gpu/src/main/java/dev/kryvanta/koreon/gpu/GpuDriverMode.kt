@@ -30,7 +30,4 @@ data class EffectiveGpuConfig(
     val envVars: Map<String, String>,
     val summary: String,
     val warning: String? = null,
-) {
-    val isHardwareAccelerated: Boolean
-        get() = resolvedMode == GpuDriverMode.TURNIP_ZINK || resolvedMode == GpuDriverMode.VIRGL
-}
+)

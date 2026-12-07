@@ -35,6 +35,13 @@ enum class PerformanceProfile {
     MAX_PERFORMANCE,
 }
 
+enum class DesktopEnvironment(val label: String, val description: String) {
+    XFCE4("XFCE4", "Desktop đầy đủ với Xfwm4, Thunar, trình duyệt và bộ ứng dụng đồ họa"),
+    LXQT("LXQt", "Desktop Qt nhẹ, thanh công cụ hiện đại và PCManFM-Qt"),
+    OPENBOX("Openbox", "Quản lý cửa sổ siêu nhẹ, khởi động nhanh và ít tốn RAM"),
+    I3("i3wm", "Tiling window manager cho bàn phím và lập trình viên"),
+}
+
 data class LunixisSettings(
     val displayScale: Int = 100,
     val resolutionMode: ResolutionMode = ResolutionMode.SCALED,
@@ -60,6 +67,7 @@ data class LunixisSettings(
     val showStatsOverlay: Boolean = false,
     val externalDisplayEnabled: Boolean = true,
     val autostartScript: String = "",
+    val desktopEnvironment: DesktopEnvironment = DesktopEnvironment.XFCE4,
 ) {
     fun effectiveBootTarget(): BootTarget = when (defaultBootPolicy) {
         DefaultBootPolicy.LAST_USED -> lastBootTarget
@@ -95,7 +103,7 @@ data class LunixisSettings(
             if (eq <= 0) continue
             val key = line.substring(0, eq).trim()
             val value = line.substring(eq + 1).trim()
-            if (key.matches(Regex("[A-Za-z_][A-Za-z0-9_]*"))) {
+            if (key.matches(ENV_KEY_REGEX)) {
                 result[key] = value
             }
         }
@@ -104,10 +112,13 @@ data class LunixisSettings(
 
     fun parseExtraProotArgs(): List<String> {
         if (safeMode || extraProotArgs.isBlank()) return emptyList()
-        return extraProotArgs.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        return extraProotArgs.trim().split(WHITESPACE_REGEX).filter { it.isNotEmpty() }
     }
 
     companion object {
+        private val ENV_KEY_REGEX = Regex("[A-Za-z_][A-Za-z0-9_]*")
+        private val WHITESPACE_REGEX = Regex("\\s+")
+
         fun recommended(): LunixisSettings = LunixisSettings()
     }
 }
@@ -146,6 +157,7 @@ class LunixisSettingsStore(context: Context) {
             showStatsOverlay = prefs.getBoolean(KEY_SHOW_STATS, false),
             externalDisplayEnabled = prefs.getBoolean(KEY_EXT_DISPLAY, true),
             autostartScript = prefs.getString(KEY_AUTOSTART_SCRIPT, "") ?: "",
+            desktopEnvironment = enumValueOrDefault(prefs.getString(KEY_DESKTOP_ENV, null), DesktopEnvironment.XFCE4),
         )
     }
 
@@ -175,6 +187,7 @@ class LunixisSettingsStore(context: Context) {
             .putBoolean(KEY_SHOW_STATS, settings.showStatsOverlay)
             .putBoolean(KEY_EXT_DISPLAY, settings.externalDisplayEnabled)
             .putString(KEY_AUTOSTART_SCRIPT, settings.autostartScript)
+            .putString(KEY_DESKTOP_ENV, settings.desktopEnvironment.name)
             .apply()
     }
 
@@ -208,5 +221,6 @@ class LunixisSettingsStore(context: Context) {
         const val KEY_SHOW_STATS = "show_stats_overlay"
         const val KEY_EXT_DISPLAY = "external_display_enabled"
         const val KEY_AUTOSTART_SCRIPT = "autostart_script"
+        const val KEY_DESKTOP_ENV = "desktop_environment"
     }
 }

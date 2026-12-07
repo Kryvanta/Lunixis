@@ -50,7 +50,6 @@ fun DesktopKeyboardBar(
     modifier: Modifier = Modifier,
     onLeftClick: () -> Unit = {},
     onRightClick: () -> Unit = {},
-    onAppsClick: (() -> Unit)? = null,
     onZoomOut: (() -> Unit)? = null,
     onZoomReset: (() -> Unit)? = null,
     onZoomIn: (() -> Unit)? = null,
@@ -115,9 +114,6 @@ fun DesktopKeyboardBar(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (onAppsClick != null) {
-                BarButton("Apps", highlighted = true, onClick = onAppsClick)
-            }
             BarButton(keyboardLabel, onClick = onToggleKeyboard)
             BarButton(
                 if (pointerMode == PointerMode.TOUCHPAD) touchpadLabel else directTouchLabel,

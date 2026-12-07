@@ -4,7 +4,6 @@ package dev.kryvanta.lunixis
 import android.app.Application
 import android.content.Context
 import android.net.Uri
-import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.termux.terminal.TerminalSession
@@ -13,10 +12,11 @@ import dev.kryvanta.koreon.display.ExternalDisplayDetector
 import dev.kryvanta.koreon.display.ExternalDisplayInfo
 import dev.kryvanta.koreon.display.X11SessionController
 import dev.kryvanta.koreon.display.X11State
-import dev.kryvanta.koreon.gpu.EffectiveGpuConfig
-import dev.kryvanta.koreon.runtime.DistroCatalog
 import dev.kryvanta.koreon.session.AudioStreamClient
 import dev.kryvanta.koreon.session.KoreonSessionService
+import dev.kryvanta.koreon.session.LinuxWebHubServer
+import dev.kryvanta.koreon.session.ListeningPort
+import dev.kryvanta.koreon.session.PortScanner
 import dev.kryvanta.koreon.session.ProcessSupervisor
 import dev.kryvanta.koreon.session.SupervisedState
 import dev.kryvanta.koreon.session.shizuku.PhantomProcessHelper
@@ -39,6 +39,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.nio.charset.StandardCharsets
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 enum class LunixisScreen {
@@ -80,6 +83,12 @@ data class TerminalTab(
 
 class LunixisViewModel(application: Application) : AndroidViewModel(application) {
 
+    private data class ActiveDesktopSession(
+        val target: BootTarget,
+        val distroId: String,
+        val desktopEnv: DesktopEnvironment,
+    )
+
     val prootEnv = PRootEnvironment(application)
     val distroRepo = DistroRepository(prootEnv)
     private val settingsStore = LunixisSettingsStore(application)
@@ -90,6 +99,10 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
 
     private val _settings = MutableStateFlow(settingsStore.load())
     val settings: StateFlow<LunixisSettings> = _settings.asStateFlow()
+
+    init {
+        distroRepo.selectDistro(_settings.value.selectedDistroId)
+    }
 
     private val _selectedTarget = MutableStateFlow(_settings.value.effectiveBootTarget())
     val selectedTarget: StateFlow<BootTarget> = _selectedTarget.asStateFlow()
@@ -105,6 +118,9 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
 
     private val _latestBackupPath = MutableStateFlow(distroRepo.latestBackupFile()?.absolutePath)
     val latestBackupPath: StateFlow<String?> = _latestBackupPath.asStateFlow()
+
+    private val _backupsList = MutableStateFlow(distroRepo.listBackups())
+    val backupsList: StateFlow<List<RootfsBackupInfo>> = _backupsList.asStateFlow()
 
     private val _activeScreen = MutableStateFlow(LunixisScreen.BOOT_MANAGER)
     val activeScreen: StateFlow<LunixisScreen> = _activeScreen.asStateFlow()
@@ -148,8 +164,27 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
     private val _headlessRunning = MutableStateFlow(false)
     val headlessRunning: StateFlow<Boolean> = _headlessRunning.asStateFlow()
 
+    private val _listeningPorts = MutableStateFlow<List<ListeningPort>>(emptyList())
+    val listeningPorts: StateFlow<List<ListeningPort>> = _listeningPorts.asStateFlow()
+
+    private val _homeFiles = MutableStateFlow<List<LinuxFileEntry>>(emptyList())
+    val homeFiles: StateFlow<List<LinuxFileEntry>> = _homeFiles.asStateFlow()
+
+    private val _homeRelDir = MutableStateFlow("")
+    val homeRelDir: StateFlow<String> = _homeRelDir.asStateFlow()
+
+    private val _installedPackageIds = MutableStateFlow<Set<String>>(emptySet())
+    val installedPackageIds: StateFlow<Set<String>> = _installedPackageIds.asStateFlow()
+
+    private val _webHubUrl = MutableStateFlow<String?>(null)
+    val webHubUrl: StateFlow<String?> = _webHubUrl.asStateFlow()
+
+    private val _webHubPin = MutableStateFlow<String?>(null)
+    val webHubPin: StateFlow<String?> = _webHubPin.asStateFlow()
+
+    private var webHubServer: LinuxWebHubServer? = null
+
     val isAudioMuted: StateFlow<Boolean> = audioClient.isMuted
-    val isAudioConnected: StateFlow<Boolean> = audioClient.isConnected
     val shizukuState: StateFlow<ShizukuState> = ShizukuManager.state
     private val _privilegeTier = MutableStateFlow(PrivilegeTier.NONE)
     val privilegeTier: StateFlow<PrivilegeTier> = _privilegeTier.asStateFlow()
@@ -162,10 +197,6 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
     private val _activeTerminalTabId = MutableStateFlow<Int?>(null)
     val activeTerminalTabId: StateFlow<Int?> = _activeTerminalTabId.asStateFlow()
 
-    val terminalSession: TerminalSession?
-        get() = _terminalTabs.value.firstOrNull { it.id == _activeTerminalTabId.value }?.session
-            ?: _terminalTabs.value.lastOrNull()?.session
-
     private var nextTerminalTabId = 1
 
     private var bootJob: Job? = null
@@ -175,10 +206,11 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
     private var openTerminalJob: Job? = null
     private val cancelBoot = AtomicBoolean(false)
     private val stoppingSession = AtomicBoolean(false)
-    private var activeDesktopTarget: BootTarget? = null
+    private var activeDesktopSession: ActiveDesktopSession? = null
+    @Volatile
+    private var lastPreparedWebHubKey: Triple<String, Boolean, Boolean>? = null
 
     init {
-        distroRepo.selectDistro(_settings.value.selectedDistroId)
         KoreonSessionService.onStopRequested = {
             stopDesktopSession()
         }
@@ -187,6 +219,190 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
                 _externalDisplay.value = info
             }
         }
+    }
+
+    fun refreshListeningPorts() {
+        viewModelScope.launch(Dispatchers.IO) {
+            _listeningPorts.value = PortScanner.scanListeningPorts()
+        }
+    }
+
+    fun refreshHomeFiles(relDir: String = _homeRelDir.value) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _homeRelDir.value = relDir.trim().trim('/')
+            _homeFiles.value = LinuxFileBridge.listDirectory(prootEnv.rootfsDir, _homeRelDir.value)
+        }
+    }
+
+    fun openHomeSubdir(name: String) {
+        val next = if (_homeRelDir.value.isEmpty()) name else "${_homeRelDir.value}/$name"
+        refreshHomeFiles(next)
+    }
+
+    fun navigateHomeUp() {
+        val cur = _homeRelDir.value
+        val next = if ('/' in cur) cur.substringBeforeLast('/') else ""
+        refreshHomeFiles(next)
+    }
+
+    fun importFileToLinuxHome(context: Context, uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val cur = _homeRelDir.value
+            val res = LinuxFileBridge.importUriToDirectory(context, prootEnv.rootfsDir, cur, uri)
+            res.onSuccess { imported ->
+                _homeFiles.value = LinuxFileBridge.listDirectory(prootEnv.rootfsDir, cur)
+                val shownPath = if (cur.isEmpty()) "/root/${imported.name}" else "/root/$cur/${imported.name}"
+                _lastMessage.value = "Đã chép vào $shownPath"
+            }.onFailure { err ->
+                _lastMessage.value = "Lỗi chép tệp: ${err.message}"
+            }
+        }
+    }
+
+    fun exportLinuxHomeFile(context: Context, source: File, targetUri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val res = LinuxFileBridge.exportFileToUri(context, source, targetUri)
+            res.onSuccess { bytes ->
+                _lastMessage.value = "Đã xuất ${source.name} (${DeviceProbe.formatBytes(bytes)})"
+            }.onFailure { err ->
+                _lastMessage.value = "Lỗi xuất tệp: ${err.message}"
+            }
+        }
+    }
+
+    fun deleteLinuxHomeFile(target: File) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val ok = LinuxFileBridge.deleteHomeEntry(prootEnv.rootfsDir, target)
+            _homeFiles.value = LinuxFileBridge.listDirectory(prootEnv.rootfsDir, _homeRelDir.value)
+            if (ok) {
+                _lastMessage.value = "Đã xóa ${target.name}"
+            }
+        }
+    }
+
+    fun refreshInstalledPackages() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val rootfs = prootEnv.rootfsDir
+            _installedPackageIds.value = SoftwareCatalog.ALL
+                .filter { SoftwareCatalog.isInstalled(rootfs, it) }
+                .mapTo(LinkedHashSet()) { it.id }
+        }
+    }
+
+    fun verifyRootfsIntegrity(de: DesktopEnvironment = _settings.value.desktopEnvironment) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val issues = distroRepo.verifyRootfsIntegrity(de)
+            _lastMessage.value = if (issues.isEmpty()) {
+                "${prootEnv.activeDistro.displayName}: Toàn vẹn OK (${de.label} sẵn sàng)"
+            } else {
+                "Kiểm tra ${prootEnv.activeDistro.displayName}: ${issues.joinToString("; ")}"
+            }
+        }
+    }
+
+    fun buildSessionLogsText(): String = buildString {
+        val boot = _bootProgress.value
+        appendLine("=== Lunixis Session Logs (${prootEnv.activeDistro.displayName}) ===")
+        appendLine("Target: ${boot.target} | Elapsed: ${boot.elapsedSeconds}s | Status: ${boot.statusDetail}")
+        if (!boot.errorMessage.isNullOrBlank()) {
+            appendLine("Error: ${boot.errorMessage}")
+        }
+        if (boot.recentLogs.isNotEmpty()) {
+            appendLine("\n--- Recent Boot Output ---")
+            boot.recentLogs.forEach { appendLine(it) }
+        }
+        val taskLog = _toolTaskLog.value
+        if (!taskLog.isNullOrBlank()) {
+            appendLine("\n--- Recent Tool / Package Output ---")
+            appendLine(taskLog)
+        }
+        val gpuOut = _gpuDiagOutput.value
+        if (!gpuOut.isNullOrBlank()) {
+            appendLine("\n--- GPU Diagnostics ---")
+            appendLine(gpuOut)
+        }
+    }.trim()
+
+    fun toggleWebHub() {
+        val current = webHubServer
+        if (current != null && current.isRunning()) {
+            current.stop()
+            webHubServer = null
+            _webHubUrl.value = null
+            _webHubPin.value = null
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val server = LinuxWebHubServer(
+                    homeRootProvider = { LinuxFileBridge.homeDir(prootEnv.rootfsDir) },
+                    commandExecutor = { cmd -> runWebHubGuestCommand(cmd) },
+                    systemInfoProvider = { buildWebHubSystemInfo() },
+                )
+                server.start()
+                webHubServer = server
+                _webHubUrl.value = server.authenticatedLanUrl()
+                _webHubPin.value = server.pairingPin
+            }.onFailure { err ->
+                _lastMessage.value = "Laptop Hub error: ${err.message}"
+            }
+        }
+    }
+
+    private fun buildWebHubSystemInfo(): Map<String, String> {
+        val snap = SystemStatsMonitor.sample(getApplication())
+        val st = DeviceProbe.readFastStorageStats(prootEnv)
+        return linkedMapOf(
+            "distro" to prootEnv.activeDistro.displayName,
+            "desktop" to _settings.value.desktopEnvironment.label,
+            "ram" to "${snap.ramUsedMb}/${snap.ramTotalMb} MB",
+            "temp" to (snap.cpuTempC?.let { String.format(java.util.Locale.US, "%.1f C", it) } ?: "-"),
+            "freeStorage" to DeviceProbe.formatBytes(st.freeBytes),
+            "privilege" to _privilegeTier.value.displayLabel(),
+        )
+    }
+
+    private fun runWebHubGuestCommand(commandText: String): Pair<Int, String> {
+        if (distroRepo.currentState() !is InstallState.Ready) {
+            return -1 to "Linux rootfs is not installed yet."
+        }
+        val currentSettings = _settings.value
+        val prepKey = Triple(prootEnv.activeDistro.id, currentSettings.shareAndroidStorage, currentSettings.safeMode)
+        if (lastPreparedWebHubKey != prepKey) {
+            prootEnv.prepareRootfs(currentSettings)
+            lastPreparedWebHubKey = prepKey
+        }
+        val trackedCmd = "$commandText\nprintf '\\n%s%s\\n' '${LinuxWebHubServer.CWD_MARKER}' \"\$(pwd)\""
+        val cmd = prootEnv.guestShellScriptCommand(trackedCmd, currentSettings)
+        val pb = ProcessBuilder(cmd)
+        pb.environment().putAll(prootEnv.hostEnvironmentMap(currentSettings))
+        pb.directory(prootEnv.filesRoot)
+        pb.redirectErrorStream(true)
+        val proc = pb.start()
+        val outBuf = ByteArrayOutputStream(8192)
+        val drain = Thread {
+            runCatching {
+                val tmp = ByteArray(4096)
+                val ins = proc.inputStream
+                while (true) {
+                    val n = ins.read(tmp)
+                    if (n <= 0) break
+                    if (outBuf.size() < 65536) {
+                        outBuf.write(tmp, 0, minOf(n, 65536 - outBuf.size()))
+                    }
+                }
+            }
+        }
+        drain.isDaemon = true
+        drain.start()
+        val finished = proc.waitFor(20L, TimeUnit.SECONDS)
+        if (!finished) {
+            proc.destroyForcibly()
+        }
+        drain.join(500L)
+        val code = if (finished) proc.exitValue() else 124
+        val text = String(outBuf.toByteArray(), StandardCharsets.UTF_8)
+        return code to (if (finished) text else "$text\n[Timed out after 20s]")
     }
 
     fun selectBootTarget(target: BootTarget) {
@@ -201,7 +417,11 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
                 _installState.value = distroRepo.currentState()
                 _installedDistroIds.value = distroRepo.listInstalledDistroIds()
                 _latestBackupPath.value = distroRepo.latestBackupFile()?.absolutePath
+                _backupsList.value = distroRepo.listBackups()
                 _mesaInstalled.value = prootEnv.isMesaInstalled()
+                _installedPackageIds.value = SoftwareCatalog.ALL
+                    .filter { SoftwareCatalog.isInstalled(prootEnv.rootfsDir, it) }
+                    .mapTo(LinkedHashSet()) { it.id }
             }
             _hardwareInfo.value = DeviceProbe.readHardwareInfo(getApplication())
         }
@@ -242,26 +462,30 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
         _activeScreen.value = LunixisScreen.BOOT_MANAGER
     }
 
+    fun quickSelectDistro(distroId: String) {
+        if (distroId == _settings.value.selectedDistroId) return
+        saveSettings(_settings.value.copy(selectedDistroId = distroId))
+    }
+
+    fun quickSelectDesktopEnv(de: DesktopEnvironment) {
+        if (de == _settings.value.desktopEnvironment) return
+        saveSettings(_settings.value.copy(desktopEnvironment = de))
+    }
+
     fun saveSettings(updated: LunixisSettings) {
         val distroChanged = updated.selectedDistroId != _settings.value.selectedDistroId
         settingsStore.save(updated)
         _settings.value = updated
+        if (distroChanged) {
+            lastPreparedWebHubKey = null
+        }
         distroRepo.selectDistro(updated.selectedDistroId)
         if (distroChanged && bootJob?.isActive != true) {
-            _installState.value = distroRepo.currentState()
-            _installedDistroIds.value = distroRepo.listInstalledDistroIds()
-            _latestBackupPath.value = distroRepo.latestBackupFile()?.absolutePath
-            _mesaInstalled.value = prootEnv.isMesaInstalled()
+            refreshSystemInfo(scanStorage = false)
         }
         if (updated.defaultBootPolicy != DefaultBootPolicy.LAST_USED) {
             _selectedTarget.value = updated.effectiveBootTarget()
         }
-    }
-
-    fun resetRecommendedSettings(): LunixisSettings {
-        val recommended = LunixisSettings.recommended().copy(lastBootTarget = _settings.value.lastBootTarget)
-        saveSettings(recommended)
-        return recommended
     }
 
     fun clearMessage() {
@@ -280,6 +504,7 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
         if (bootJob?.isActive == true) return
         stopDesktopSession()
         closeAllTerminalTabs()
+        lastPreparedWebHubKey = null
         viewModelScope.launch {
             _installState.value = distroRepo.deleteRootfs()
             refreshSystemInfo(scanStorage = true)
@@ -302,17 +527,22 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
             return
         }
 
+        val desiredSession = ActiveDesktopSession(
+            target = target,
+            distroId = updatedSettings.selectedDistroId,
+            desktopEnv = updatedSettings.desktopEnvironment,
+        )
         if (target == BootTarget.DESKTOP_XFCE &&
             desktopSupervisor.isRunning() &&
             x11Controller.state.value is X11State.Running
         ) {
-            if (activeDesktopTarget == target) {
+            if (activeDesktopSession == desiredSession) {
                 _activeScreen.value = LunixisScreen.DESKTOP
                 return
             }
             stopDesktopSession()
         } else if (target == BootTarget.DESKTOP_XFCE &&
-            activeDesktopTarget != target &&
+            activeDesktopSession != desiredSession &&
             (desktopSupervisor.isRunning() || x11Controller.state.value is X11State.Running)
         ) {
             stopDesktopSession()
@@ -368,7 +598,7 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
                             is InstallState.Downloading -> {
                                 if (now - lastProgressEmitNs >= PROGRESS_EMIT_INTERVAL_NS) {
                                     lastProgressEmitNs = now
-                                    val mb = String.format("%.1f MB", st.downloadedBytes / (1024.0 * 1024.0))
+                                    val mb = String.format(java.util.Locale.US, "%.1f MB", st.downloadedBytes / (1024.0 * 1024.0))
                                     val frac = st.totalBytes?.let {
                                         0.05f + 0.25f * (st.downloadedBytes.toFloat() / it.toFloat()).coerceIn(0f, 1f)
                                     } ?: 0.15f
@@ -407,12 +637,13 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
                 }
 
                 // Step 2: Desktop packages
+                val desktopEnv = updatedSettings.desktopEnvironment
                 val needsInstall = withContext(Dispatchers.IO) {
-                    !distroRepo.isTargetInstalled(target)
+                    !distroRepo.isTargetInstalled(target, desktopEnv)
                 }
                 if (needsInstall) {
-                    updateStep("pkgs", BootStepStatus.ACTIVE, 0.45f, "apt-get update & install...")
-                    val installCmd = prootEnv.installXfceCommand(updatedSettings)
+                    updateStep("pkgs", BootStepStatus.ACTIVE, 0.45f, "${desktopEnv.label} install...")
+                    val installCmd = prootEnv.installDesktopCommand(updatedSettings)
                     val logTail = ArrayDeque<String>(MAX_BOOT_LOG_LINES)
                     var lastLogEmitNs = 0L
                     val (exitCode, logs) = desktopSupervisor.runAndStream(
@@ -442,14 +673,14 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
                             recentLogs = finalTail,
                         )
                     }
-                    val targetInstalled = withContext(Dispatchers.IO) { distroRepo.isTargetInstalled(target) }
+                    val targetInstalled = withContext(Dispatchers.IO) { distroRepo.isTargetInstalled(target, desktopEnv) }
                     if (exitCode != 0 || !targetInstalled) {
-                        val msg = "apt-get exit=$exitCode"
+                        val msg = "desktop install exit=$exitCode"
                         _bootProgress.update { current -> current.copy(recentLogs = logs.takeLast(MAX_BOOT_LOG_LINES)) }
                         throw IllegalStateException(msg)
                     }
                 }
-                updateStep("pkgs", BootStepStatus.DONE, 0.75f, "Packages ready")
+                updateStep("pkgs", BootStepStatus.DONE, 0.75f, "${desktopEnv.label} ready")
 
                 // Step 3: Embedded X11 server (Xlorie)
                 updateStep("x11", BootStepStatus.ACTIVE, 0.82f, "Xlorie :0")
@@ -468,27 +699,27 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
                 updateStep("x11", BootStepStatus.DONE, 0.92f, "X11 :0 connected")
 
                 // Step 4: Launch Desktop session
-                updateStep("launch", BootStepStatus.ACTIVE, 0.96f, "Starting window manager...")
-                val startCmd = prootEnv.startXfceCommand(updatedSettings)
+                updateStep("launch", BootStepStatus.ACTIVE, 0.96f, "Starting ${desktopEnv.label}...")
+                val startCmd = prootEnv.startDesktopCommand(updatedSettings)
                 if (updatedSettings.audioEnabled) {
                     audioClient.start()
                 } else {
                     audioClient.stop()
                 }
                 desktopSupervisor.start(
-                    label = "XFCE4",
+                    label = desktopEnv.label,
                     command = startCmd,
                     environment = prootEnv.hostEnvironmentMap(updatedSettings),
                     workingDir = prootEnv.filesRoot,
                 ) { code, killedByOs ->
-                    activeDesktopTarget = null
+                    activeDesktopSession = null
                     _desktopStatus.value = if (killedByOs) {
                         "Desktop stopped by OS (exit=$code - check Phantom Process Killer / RAM)"
                     } else {
                         "Desktop exited ($code)"
                     }
                 }
-                activeDesktopTarget = target
+                activeDesktopSession = desiredSession
                 updateStep("launch", BootStepStatus.DONE, 1.0f, "Desktop running")
                 _desktopStatus.value = null
                 timerJob?.cancel()
@@ -633,14 +864,15 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
         saveSettings(_settings.value.copy(pointerMode = next))
     }
 
-    fun stopDesktopSession() {
+    fun stopDesktopSession(asyncChrootUnmount: Boolean = false) {
         if (!stoppingSession.compareAndSet(false, true)) return
         try {
             audioClient.stop()
             desktopSupervisor.stop()
             x11Controller.stopServer()
             KoreonSessionService.stop(getApplication())
-            activeDesktopTarget = null
+            releaseChrootMountsIfNeeded(runOnDaemonThread = asyncChrootUnmount)
+            activeDesktopSession = null
             _headlessRunning.value = false
             _desktopStatus.value = null
             if (_activeScreen.value == LunixisScreen.DESKTOP) {
@@ -663,9 +895,6 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
     fun toggleExternalDisplay() {
         saveSettings(_settings.value.copy(externalDisplayEnabled = !_settings.value.externalDisplayEnabled))
     }
-
-    fun effectiveGpuConfig(settings: LunixisSettings = _settings.value): EffectiveGpuConfig =
-        prootEnv.effectiveGpuConfig(settings)
 
     private fun refreshPrivilegeTierAsync(forceRoot: Boolean = false) {
         viewModelScope.launch(Dispatchers.IO) {
@@ -690,20 +919,19 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
         if (_toolTaskRunning.value) return
         viewModelScope.launch {
             _toolTaskRunning.value = true
-            val res = PhantomProcessHelper.disablePhantomKiller()
-            res.onSuccess {
-                _phantomStatus.value = it
-                val tier = RootPrivilegeHelper.currentTier()
-                val label = when (tier) {
-                    PrivilegeTier.ROOT -> "Root"
-                    PrivilegeTier.SHIZUKU -> "Shizuku"
-                    PrivilegeTier.NONE -> "ADB"
+            try {
+                val res = PhantomProcessHelper.disablePhantomKiller()
+                res.onSuccess {
+                    _phantomStatus.value = it
+                    val tier = RootPrivilegeHelper.currentTier()
+                    val label = if (tier == PrivilegeTier.NONE) "ADB" else tier.displayLabel()
+                    _lastMessage.value = "Đã tắt Phantom Process Killer qua $label"
+                }.onFailure { err ->
+                    _lastMessage.value = "Lỗi đặc quyền: ${err.message}"
                 }
-                _lastMessage.value = "Đã tắt Phantom Process Killer qua $label"
-            }.onFailure { err ->
-                _lastMessage.value = "Lỗi đặc quyền: ${err.message}"
+            } finally {
+                _toolTaskRunning.value = false
             }
-            _toolTaskRunning.value = false
         }
     }
 
@@ -755,21 +983,86 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
             settings = settings,
             startLog = "Đang cài và khởi động OpenSSH server (127.0.0.1:2222)...",
         ) {
-            val tail = ArrayDeque<String>(16)
-            val (code, _) = desktopSupervisor.runAndStream(
+            val out = streamToolCommand(
                 command = prootEnv.installAndStartSshCommand(settings),
-                environment = prootEnv.hostEnvironmentMap(settings),
-                workingDir = prootEnv.filesRoot,
-            ) { line ->
-                if (tail.size >= 16) tail.removeFirst()
-                tail.addLast(line)
-                _toolTaskLog.value = tail.joinToString("\n")
+                settings = settings,
+                successMessage = "SSH đang lắng nghe tại 127.0.0.1:2222 (dùng adb forward tcp:2222 tcp:2222)",
+                failurePrefix = "SSH setup kết thúc với mã",
+                onSuccessOutput = { tail, fallback ->
+                    tail.lastOrNull { it.startsWith("SSH ready") } ?: fallback
+                },
+            )
+            refreshListeningPorts()
+            out
+        }
+    }
+
+    fun startCodeServer(settings: LunixisSettings = _settings.value) {
+        runRootfsToolTask(
+            settings = settings,
+            startLog = "Đang khởi động code-server tại 127.0.0.1:8080...",
+        ) {
+            val out = streamToolCommand(
+                command = prootEnv.startCodeServerCommand(settings, port = 8080),
+                settings = settings,
+                successMessage = "code-server đang chạy tại http://127.0.0.1:8080",
+                failurePrefix = "code-server kết thúc với mã",
+            )
+            refreshListeningPorts()
+            out
+        }
+    }
+
+    fun installSoftwarePackage(pkg: SoftwarePackage, settings: LunixisSettings = _settings.value) {
+        runRootfsToolTask(
+            settings = settings,
+            startLog = "Đang cài đặt ${pkg.name} trong ${prootEnv.activeDistro.displayName}...",
+        ) {
+            val script = SoftwareCatalog.buildInstallScript(pkg, prootEnv.activeDistro.packageManager)
+            val msg = streamToolCommand(
+                command = prootEnv.guestShellScriptCommand(script, settings),
+                settings = settings,
+                successMessage = "Đã cài xong ${pkg.name}.",
+                failurePrefix = "Cài ${pkg.name} kết thúc với mã",
+            )
+            refreshInstalledPackages()
+            msg
+        }
+    }
+
+    fun buildDiagnosticReport(): String = LunixisDiagnostics.buildReport(
+        context = getApplication(),
+        settings = _settings.value,
+        hardwareInfo = _hardwareInfo.value,
+        storageStats = _storageStats.value,
+        installedDistroIds = _installedDistroIds.value,
+        mesaInstalled = _mesaInstalled.value,
+        effectiveGpu = prootEnv.effectiveGpuConfig(_settings.value),
+        privilegeTier = _privilegeTier.value,
+        phantomStatus = _phantomStatus.value,
+        ports = _listeningPorts.value,
+    )
+
+    private fun releaseChrootMountsIfNeeded(runOnDaemonThread: Boolean = false) {
+        if (_settings.value.executionBackend != ExecutionBackend.CHROOT_ROOT) return
+        val script = prootEnv.buildChrootUnmountScript()
+        if (runOnDaemonThread) {
+            Thread(
+                {
+                    if (RootPrivilegeHelper.isRootAvailable()) {
+                        RootPrivilegeHelper.execRoot(script, timeoutMs = 4000L)
+                    }
+                },
+                "lunixis-chroot-unmount",
+            ).apply {
+                isDaemon = true
+                start()
             }
-            if (code == 0) {
-                tail.lastOrNull { it.startsWith("SSH ready") }
-                    ?: "SSH đang lắng nghe tại 127.0.0.1:2222 (dùng adb forward tcp:2222 tcp:2222)"
-            } else {
-                "SSH setup kết thúc với mã $code:\n" + tail.joinToString("\n")
+        } else {
+            viewModelScope.launch(Dispatchers.IO) {
+                if (RootPrivilegeHelper.isRootAvailable()) {
+                    RootPrivilegeHelper.execRoot(script, timeoutMs = 4000L)
+                }
             }
         }
     }
@@ -802,6 +1095,7 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
         settings: LunixisSettings,
         successMessage: String,
         failurePrefix: String,
+        onSuccessOutput: (tail: List<String>, defaultMessage: String) -> String = { _, msg -> msg },
     ): String {
         val tail = ArrayDeque<String>(16)
         val (code, _) = desktopSupervisor.runAndStream(
@@ -814,21 +1108,22 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
             _toolTaskLog.value = tail.joinToString("\n")
         }
         return if (code == 0) {
-            successMessage
+            onSuccessOutput(tail.toList(), successMessage)
         } else {
             "$failurePrefix $code:\n" + tail.joinToString("\n")
         }
     }
 
-    fun backupActiveDistro() {
+    fun backupActiveDistro(customTag: String? = null) {
         if (_toolTaskRunning.value) return
         viewModelScope.launch {
             _toolTaskRunning.value = true
             _lastMessage.value = "Đang nén bản sao lưu ${prootEnv.activeDistro.displayName}..."
             try {
-                val res = distroRepo.backupRootfs()
+                val res = distroRepo.backupRootfs(customTag)
                 res.onSuccess { file ->
                     _latestBackupPath.value = file.absolutePath
+                    _backupsList.value = distroRepo.listBackups()
                     _lastMessage.value = "Đã sao lưu (${DeviceProbe.formatBytes(file.length())}): ${file.name}"
                 }.onFailure { err ->
                     _lastMessage.value = "Sao lưu thất bại: ${err.message}"
@@ -840,12 +1135,19 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun restoreLatestBackup() {
-        if (_toolTaskRunning.value) return
-        val archive = distroRepo.latestBackupFile()
-        if (archive == null) {
-            _lastMessage.value = "Chưa có bản sao lưu cho ${prootEnv.activeDistro.displayName}"
-            return
+        viewModelScope.launch {
+            val archive = withContext(Dispatchers.IO) { distroRepo.latestBackupFile() }
+            if (archive == null) {
+                _lastMessage.value = "Chưa có bản sao lưu cho ${prootEnv.activeDistro.displayName}"
+                return@launch
+            }
+            restoreBackupFile(archive)
         }
+    }
+
+    fun restoreBackupFile(archive: File) {
+        if (_toolTaskRunning.value) return
+        lastPreparedWebHubKey = null
         viewModelScope.launch {
             _toolTaskRunning.value = true
             _lastMessage.value = "Đang khôi phục từ ${archive.name}..."
@@ -864,8 +1166,20 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun deleteBackupFile(archive: File) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val ok = distroRepo.deleteBackup(archive)
+            _backupsList.value = distroRepo.listBackups()
+            _latestBackupPath.value = distroRepo.latestBackupFile()?.absolutePath
+            if (ok) {
+                _lastMessage.value = "Đã xóa bản sao lưu ${archive.name}"
+            }
+        }
+    }
+
     fun importCustomRootfs(context: Context, uri: Uri, settings: LunixisSettings = _settings.value) {
         if (_toolTaskRunning.value) return
+        lastPreparedWebHubKey = null
         viewModelScope.launch {
             _toolTaskRunning.value = true
             _lastMessage.value = "Đang nhập rootfs từ tệp đã chọn..."
@@ -873,7 +1187,7 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
             try {
                 tempArchive = withContext(Dispatchers.IO) {
                     val downloadsDir = File(prootEnv.filesRoot, "downloads").apply { mkdirs() }
-                    val displayName = resolveOpenableDisplayName(context, uri) ?: "custom-rootfs.tar.gz"
+                    val displayName = LinuxFileBridge.resolveDisplayName(context, uri) ?: "custom-rootfs.tar.gz"
                     val lower = displayName.lowercase()
                     val ext = when {
                         lower.endsWith(".tar.xz") -> ".tar.xz"
@@ -948,15 +1262,8 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
     fun stopHeadlessSession() {
         desktopSupervisor.stop()
         KoreonSessionService.stop(getApplication())
+        releaseChrootMountsIfNeeded()
         _headlessRunning.value = false
-    }
-
-    private fun resolveOpenableDisplayName(context: Context, uri: Uri): String? {
-        return runCatching {
-            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-                if (cursor.moveToFirst()) cursor.getString(0) else null
-            }
-        }.getOrNull()
     }
 
     fun runGpuDiagnostics(settings: LunixisSettings = _settings.value) {
@@ -967,7 +1274,7 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
             try {
                 val ready = withContext(Dispatchers.IO) { distroRepo.currentState() is InstallState.Ready }
                 if (!ready) {
-                    _gpuDiagOutput.value = "Chưa cài Ubuntu 24.04 rootfs. Hãy khởi động Linux trước rồi chạy kiểm tra."
+                    _gpuDiagOutput.value = "Chưa cài ${prootEnv.activeDistro.displayName} rootfs. Hãy khởi động Linux trước rồi chạy kiểm tra."
                     return@launch
                 }
                 withContext(Dispatchers.IO) { prootEnv.prepareRootfs(settings) }
@@ -1006,13 +1313,18 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
 
     override fun onCleared() {
         super.onCleared()
+        KoreonSessionService.onStopRequested = null
         timerJob?.cancel()
         bootJob?.cancel()
         refreshJob?.cancel()
         storageScanJob?.cancel()
         openTerminalJob?.cancel()
+        webHubServer?.stop()
+        webHubServer = null
+        _webHubUrl.value = null
+        _webHubPin.value = null
         closeAllTerminalTabs()
-        stopDesktopSession()
+        stopDesktopSession(asyncChrootUnmount = true)
         desktopSupervisor.shutdown()
     }
 

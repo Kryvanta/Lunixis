@@ -47,7 +47,6 @@ import dev.kryvanta.koreon.display.X11SessionController
 import dev.kryvanta.koreon.display.X11State
 import dev.kryvanta.koreon.input.DesktopKeyboardBar
 import dev.kryvanta.koreon.input.LorieInputSink
-import dev.kryvanta.koreon.input.PointerMode
 import dev.kryvanta.koreon.input.TouchpadInputHandler
 import dev.kryvanta.koreon.input.X11InputSink
 import kotlinx.coroutines.Dispatchers
@@ -80,25 +79,28 @@ fun DesktopScreen(
     var attached by remember { mutableStateOf(false) }
     var cursorViewPos by remember { mutableStateOf<Pair<Float, Float>?>(null) }
     var hudText by remember { mutableStateOf<String?>(null) }
+    var hudThermalState by remember { mutableStateOf(ThermalState.NORMAL) }
 
-    val activeExternal = externalDisplay != null && settings.externalDisplayEnabled
+    val ext = if (settings.externalDisplayEnabled) externalDisplay else null
+    val activeExternal = ext != null
     val targetLorieView = if (activeExternal) externalLorieView else internalLorieView
 
     LaunchedEffect(settings.showStatsOverlay) {
         if (!settings.showStatsOverlay) {
             hudText = null
+            hudThermalState = ThermalState.NORMAL
             return@LaunchedEffect
         }
         while (true) {
             val snap = withContext(Dispatchers.IO) { SystemStatsMonitor.sample(context) }
             hudText = SystemStatsMonitor.formatHudLine(snap)
+            hudThermalState = SystemStatsMonitor.thermalState(snap.cpuTempC)
             delay(2000L)
         }
     }
 
-    LaunchedEffect(activeExternal, externalDisplay?.displayId, x11State) {
-        val ext = externalDisplay
-        if (!activeExternal || ext == null || x11State !is X11State.Running) {
+    LaunchedEffect(ext?.displayId, x11State) {
+        if (ext == null || x11State !is X11State.Running) {
             presentationRef?.dismiss()
             presentationRef = null
             externalLorieView = null
@@ -228,32 +230,43 @@ fun DesktopScreen(
                         inputHandlerRef = handler
                         setCallback { _, _, _ -> syncCursorPos(this) }
                         setOnTouchListener { v, event ->
-                            val inputView = targetLorieView ?: this
+                            val inputView = currentTargetLorieView ?: this
                             val activeHandler = inputHandlerRef ?: handler
-                            val rect = inputView.inputSourceRect
-                            val vp = inputView.inputViewport
-                            val hasViewport = vp.width() > 0 && vp.height() > 0 && rect.width() > 0f && rect.height() > 0f
-                            val viewLeft = if (hasViewport) vp.left.toFloat() else 0f
-                            val viewTop = if (hasViewport) vp.top.toFloat() else 0f
-                            val viewW = if (hasViewport) vp.width().toFloat() else v.width.toFloat()
-                            val viewH = if (hasViewport) vp.height().toFloat() else v.height.toFloat()
-                            val fbLeft = if (hasViewport) rect.left else 0f
-                            val fbTop = if (hasViewport) rect.top else 0f
-                            val fbW = if (hasViewport) rect.width() else v.width.toFloat()
-                            val fbH = if (hasViewport) rect.height() else v.height.toFloat()
+                            val b = resolveInputBounds(inputView, v.width, v.height)
                             val handled = activeHandler.onTouchEvent(
                                 event = event,
-                                viewWidth = viewW,
-                                viewHeight = viewH,
-                                fbWidth = fbW,
-                                fbHeight = fbH,
-                                viewLeft = viewLeft,
-                                viewTop = viewTop,
-                                fbLeft = fbLeft,
-                                fbTop = fbTop,
+                                viewWidth = b.viewW,
+                                viewHeight = b.viewH,
+                                fbWidth = b.fbW,
+                                fbHeight = b.fbH,
+                                viewLeft = b.viewLeft,
+                                viewTop = b.viewTop,
+                                fbLeft = b.fbLeft,
+                                fbTop = b.fbTop,
                             )
                             syncCursorPos(inputView)
                             post { syncCursorPos(inputView) }
+                            handled
+                        }
+                        setOnGenericMotionListener { v, event ->
+                            val inputView = currentTargetLorieView ?: this
+                            val activeHandler = inputHandlerRef ?: handler
+                            val b = resolveInputBounds(inputView, v.width, v.height)
+                            val handled = activeHandler.handleHardwareMouseEvent(
+                                event = event,
+                                viewWidth = b.viewW,
+                                viewHeight = b.viewH,
+                                fbWidth = b.fbW,
+                                fbHeight = b.fbH,
+                                viewLeft = b.viewLeft,
+                                viewTop = b.viewTop,
+                                fbLeft = b.fbLeft,
+                                fbTop = b.fbTop,
+                            )
+                            if (handled) {
+                                syncCursorPos(inputView)
+                                post { syncCursorPos(inputView) }
+                            }
                             handled
                         }
                     }
@@ -265,8 +278,7 @@ fun DesktopScreen(
                 },
             )
 
-            val extInfo = externalDisplay
-            if (activeExternal && extInfo != null && x11State is X11State.Running) {
+            if (ext != null && x11State is X11State.Running) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -282,7 +294,7 @@ fun DesktopScreen(
                             .padding(horizontal = 24.dp, vertical = 18.dp),
                     ) {
                         Text(
-                            text = "${extInfo.name} (${extInfo.width}x${extInfo.height})",
+                            text = "${ext.name} (${ext.width}x${ext.height})",
                             color = UefiColors.Accent,
                             fontFamily = FontFamily.Monospace,
                             fontSize = 13.sp,
@@ -300,11 +312,13 @@ fun DesktopScreen(
             // Draw crisp arrow cursor synced with Xlorie's real cursor position when displaying locally.
             if (!activeExternal && x11State is X11State.Running && cursorViewPos != null) {
                 val (cx, cy) = cursorViewPos!!
+                val arrowPath = remember { Path() }
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val tipX = cx.coerceIn(0f, size.width)
                     val tipY = cy.coerceIn(0f, size.height)
                     val s = 20.dp.toPx()
-                    val arrow = Path().apply {
+                    arrowPath.reset()
+                    arrowPath.apply {
                         moveTo(tipX, tipY)
                         lineTo(tipX, tipY + s * 0.92f)
                         lineTo(tipX + s * 0.24f, tipY + s * 0.68f)
@@ -314,15 +328,20 @@ fun DesktopScreen(
                         lineTo(tipX + s * 0.72f, tipY + s * 0.60f)
                         close()
                     }
-                    drawPath(arrow, color = Color.White)
-                    drawPath(arrow, color = Color.Black, style = Stroke(width = 1.6.dp.toPx()))
+                    drawPath(arrowPath, color = Color.White)
+                    drawPath(arrowPath, color = Color.Black, style = Stroke(width = 1.6.dp.toPx()))
                 }
             }
 
             if (hudText != null && x11State is X11State.Running) {
+                val hudColor = when (hudThermalState) {
+                    ThermalState.HOT -> UefiColors.Error
+                    ThermalState.WARM -> UefiColors.Warn
+                    ThermalState.NORMAL -> UefiColors.Success
+                }
                 Text(
                     text = hudText ?: "",
-                    color = UefiColors.Success,
+                    color = hudColor,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 10.sp,
                     modifier = Modifier
@@ -446,7 +465,47 @@ fun DesktopScreen(
     }
 }
 
-internal fun mapCursorToView(
+private data class InputBounds(
+    val viewLeft: Float,
+    val viewTop: Float,
+    val viewW: Float,
+    val viewH: Float,
+    val fbLeft: Float,
+    val fbTop: Float,
+    val fbW: Float,
+    val fbH: Float,
+)
+
+private fun resolveInputBounds(inputView: LorieView, fallbackWidth: Int, fallbackHeight: Int): InputBounds {
+    val rect = inputView.inputSourceRect
+    val vp = inputView.inputViewport
+    val hasViewport = vp.width() > 0 && vp.height() > 0 && rect.width() > 0f && rect.height() > 0f
+    return if (hasViewport) {
+        InputBounds(
+            viewLeft = vp.left.toFloat(),
+            viewTop = vp.top.toFloat(),
+            viewW = vp.width().toFloat(),
+            viewH = vp.height().toFloat(),
+            fbLeft = rect.left,
+            fbTop = rect.top,
+            fbW = rect.width(),
+            fbH = rect.height(),
+        )
+    } else {
+        InputBounds(
+            viewLeft = 0f,
+            viewTop = 0f,
+            viewW = fallbackWidth.toFloat(),
+            viewH = fallbackHeight.toFloat(),
+            fbLeft = 0f,
+            fbTop = 0f,
+            fbW = fallbackWidth.toFloat(),
+            fbH = fallbackHeight.toFloat(),
+        )
+    }
+}
+
+private fun mapCursorToView(
     cursorX: Float,
     cursorY: Float,
     srcLeft: Float,

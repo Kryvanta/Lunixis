@@ -12,12 +12,11 @@ object GpuProbe {
 
     private const val KGSL_DEVICE_PATH = "/dev/kgsl-3d0"
 
-    fun detectHardware(
-        kgslFile: File = File(KGSL_DEVICE_PATH),
-        hardware: String? = Build.HARDWARE,
-        board: String? = Build.BOARD,
-        socModel: String? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Build.SOC_MODEL else "",
-    ): GpuHardwareInfo {
+    fun detectHardware(): GpuHardwareInfo {
+        val kgslFile = File(KGSL_DEVICE_PATH)
+        val hardware: String? = Build.HARDWARE
+        val board: String? = Build.BOARD
+        val socModel: String? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Build.SOC_MODEL else ""
         val kgslPresent = kgslFile.exists()
         val kgslRw = kgslPresent && kgslFile.canRead() && kgslFile.canWrite()
         val hint = listOf(hardware.orEmpty(), board.orEmpty(), socModel.orEmpty())

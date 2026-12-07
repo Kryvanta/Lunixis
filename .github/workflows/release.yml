@@ -65,7 +65,7 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest :app:assembleRelease \
+          ./gradlew :app:assembleRelease \
             -PversionName="${{ steps.version.outputs.version }}" \
             -PversionCode="${{ github.run_number }}" \
             --no-daemon

@@ -38,6 +38,9 @@ class TarGzArchiver {
         if (tempOut.exists()) tempOut.delete()
 
         val rootPath = sourceDir.toPath().toAbsolutePath().normalize()
+        val ioBuf = ByteArray(32 * 1024)
+        val headerBuf = ByteArray(512)
+        val zeroBuf = ByteArray(4096)
         var entries = 0
         try {
             GZIPOutputStream(BufferedOutputStream(FileOutputStream(tempOut), 64 * 1024)).use { tarOut ->
@@ -51,7 +54,7 @@ class TarGzArchiver {
                             if (shouldSkipRelativePath(rel)) {
                                 return FileVisitResult.SKIP_SUBTREE
                             }
-                            writeDirectoryEntry(tarOut, rel, readUnixMode(dir.toFile(), isDir = true))
+                            writeDirectoryEntry(tarOut, headerBuf, zeroBuf, rel, readUnixMode(dir.toFile(), isDir = true))
                             entries++
                             if (entries % 200 == 0) onProgress(entries, rel)
                             return FileVisitResult.CONTINUE
@@ -65,11 +68,14 @@ class TarGzArchiver {
                             }
                             if (Files.isSymbolicLink(file)) {
                                 val target = Files.readSymbolicLink(file).toString()
-                                writeSymlinkEntry(tarOut, rel, target)
+                                writeSymlinkEntry(tarOut, headerBuf, zeroBuf, rel, target)
                                 entries++
                             } else if (Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
                                 writeRegularFileEntry(
                                     out = tarOut,
+                                    ioBuf = ioBuf,
+                                    headerBuf = headerBuf,
+                                    zeroBuf = zeroBuf,
                                     relPath = rel,
                                     file = file.toFile(),
                                     mode = readUnixMode(file.toFile(), isDir = false),
@@ -88,7 +94,7 @@ class TarGzArchiver {
                     },
                 )
                 // Two 512-byte zero blocks terminate the tar archive.
-                tarOut.write(ByteArray(1024))
+                tarOut.write(zeroBuf, 0, 1024)
                 tarOut.flush()
             }
             if (outputFile.exists() && !outputFile.delete()) {
@@ -132,17 +138,32 @@ class TarGzArchiver {
         }
     }
 
-    private fun writeDirectoryEntry(out: OutputStream, relPath: String, mode: Int) {
+    private fun writeDirectoryEntry(
+        out: OutputStream,
+        headerBuf: ByteArray,
+        zeroBuf: ByteArray,
+        relPath: String,
+        mode: Int,
+    ) {
         val dirPath = if (relPath.endsWith("/")) relPath else "$relPath/"
-        writeHeaderWithLongSupport(out, dirPath, null, '5', mode, 0L, 0L)
+        writeHeaderWithLongSupport(out, headerBuf, zeroBuf, dirPath, null, '5', mode, 0L, 0L)
     }
 
-    private fun writeSymlinkEntry(out: OutputStream, relPath: String, linkTarget: String) {
-        writeHeaderWithLongSupport(out, relPath, linkTarget, '2', 511, 0L, 0L) // 0777
+    private fun writeSymlinkEntry(
+        out: OutputStream,
+        headerBuf: ByteArray,
+        zeroBuf: ByteArray,
+        relPath: String,
+        linkTarget: String,
+    ) {
+        writeHeaderWithLongSupport(out, headerBuf, zeroBuf, relPath, linkTarget, '2', 511, 0L, 0L) // 0777
     }
 
     private fun writeRegularFileEntry(
         out: OutputStream,
+        ioBuf: ByteArray,
+        headerBuf: ByteArray,
+        zeroBuf: ByteArray,
         relPath: String,
         file: File,
         mode: Int,
@@ -150,36 +171,34 @@ class TarGzArchiver {
     ) {
         val size = file.length()
         val mtimeSec = (file.lastModified() / 1000L).coerceAtLeast(0L)
-        writeHeaderWithLongSupport(out, relPath, null, '0', mode, size, mtimeSec)
+        writeHeaderWithLongSupport(out, headerBuf, zeroBuf, relPath, null, '0', mode, size, mtimeSec)
 
-        val buf = ByteArray(32 * 1024)
         var remaining = size
         BufferedInputStream(FileInputStream(file), 32 * 1024).use { fis ->
             while (remaining > 0L) {
                 if (isCancelled()) throw IOException("Backup cancelled")
-                val toRead = minOf(buf.size.toLong(), remaining).toInt()
-                val read = fis.read(buf, 0, toRead)
+                val toRead = minOf(ioBuf.size.toLong(), remaining).toInt()
+                val read = fis.read(ioBuf, 0, toRead)
                 if (read <= 0) break
-                out.write(buf, 0, read)
+                out.write(ioBuf, 0, read)
                 remaining -= read
             }
         }
-        if (remaining > 0L) {
-            val zeroPad = ByteArray(minOf(4096L, remaining).toInt())
-            while (remaining > 0L) {
-                val chunk = minOf(zeroPad.size.toLong(), remaining).toInt()
-                out.write(zeroPad, 0, chunk)
-                remaining -= chunk
-            }
+        while (remaining > 0L) {
+            val chunk = minOf(zeroBuf.size.toLong(), remaining).toInt()
+            out.write(zeroBuf, 0, chunk)
+            remaining -= chunk
         }
         val pad = ((512L - (size % 512L)) % 512L).toInt()
         if (pad > 0) {
-            out.write(ByteArray(pad))
+            out.write(zeroBuf, 0, pad)
         }
     }
 
     private fun writeHeaderWithLongSupport(
         out: OutputStream,
+        header: ByteArray,
+        zeroBuf: ByteArray,
         name: String,
         linkName: String?,
         typeFlag: Char,
@@ -189,14 +208,14 @@ class TarGzArchiver {
     ) {
         val nameBytes = name.toByteArray(StandardCharsets.UTF_8)
         if (nameBytes.size > 100) {
-            writeLongBlock(out, 'L', nameBytes)
+            writeLongBlock(out, header, zeroBuf, 'L', nameBytes)
         }
         val linkBytes = linkName?.toByteArray(StandardCharsets.UTF_8)
         if (linkBytes != null && linkBytes.size > 100) {
-            writeLongBlock(out, 'K', linkBytes)
+            writeLongBlock(out, header, zeroBuf, 'K', linkBytes)
         }
 
-        val header = ByteArray(512)
+        header.fill(0)
         writeAscii(header, 0, 100, nameBytes)
         writeOctal(header, 100, 8, mode.toLong())
         writeOctal(header, 108, 8, 0L)
@@ -210,8 +229,7 @@ class TarGzArchiver {
         if (linkBytes != null) {
             writeAscii(header, 157, 100, linkBytes)
         }
-        val ustar = "ustar\u000000".toByteArray(StandardCharsets.US_ASCII)
-        System.arraycopy(ustar, 0, header, 257, ustar.size)
+        System.arraycopy(USTAR_MAGIC, 0, header, 257, USTAR_MAGIC.size)
 
         var sum = 0
         for (b in header) {
@@ -222,28 +240,38 @@ class TarGzArchiver {
         out.write(header)
     }
 
-    private fun writeLongBlock(out: OutputStream, typeFlag: Char, payloadBytes: ByteArray) {
-        val withNull = ByteArray(payloadBytes.size + 1)
-        System.arraycopy(payloadBytes, 0, withNull, 0, payloadBytes.size)
-        val header = ByteArray(512)
-        writeAscii(header, 0, 100, "././@LongLink".toByteArray(StandardCharsets.US_ASCII))
+    private fun writeLongBlock(
+        out: OutputStream,
+        header: ByteArray,
+        zeroBuf: ByteArray,
+        typeFlag: Char,
+        payloadBytes: ByteArray,
+    ) {
+        val totalLen = payloadBytes.size + 1
+        header.fill(0)
+        writeAscii(header, 0, 100, LONG_LINK_NAME)
         writeOctal(header, 100, 8, 420L)
         writeOctal(header, 108, 8, 0L)
         writeOctal(header, 116, 8, 0L)
-        writeOctal(header, 124, 12, withNull.size.toLong())
+        writeOctal(header, 124, 12, totalLen.toLong())
         writeOctal(header, 136, 12, 0L)
         for (i in 148 until 156) header[i] = ' '.code.toByte()
         header[156] = typeFlag.code.toByte()
-        val ustar = "ustar\u000000".toByteArray(StandardCharsets.US_ASCII)
-        System.arraycopy(ustar, 0, header, 257, ustar.size)
+        System.arraycopy(USTAR_MAGIC, 0, header, 257, USTAR_MAGIC.size)
         var sum = 0
         for (b in header) sum += (b.toInt() and 0xFF)
         writeOctal(header, 148, 7, sum.toLong())
         header[155] = 0
         out.write(header)
-        out.write(withNull)
-        val rem = (512 - (withNull.size % 512)) % 512
-        if (rem > 0) out.write(ByteArray(rem))
+        out.write(payloadBytes)
+        out.write(0)
+        val rem = (512 - (totalLen % 512)) % 512
+        if (rem > 0) out.write(zeroBuf, 0, rem)
+    }
+
+    private companion object {
+        val USTAR_MAGIC = "ustar\u000000".toByteArray(StandardCharsets.US_ASCII)
+        val LONG_LINK_NAME = "././@LongLink".toByteArray(StandardCharsets.US_ASCII)
     }
 
     private fun writeAscii(dst: ByteArray, off: Int, len: Int, src: ByteArray) {

@@ -129,6 +129,9 @@ private fun BootManagerRoute(
     val installState by viewModel.installState.collectAsState()
     val settings by viewModel.settings.collectAsState()
     val hardwareInfo by viewModel.hardwareInfo.collectAsState()
+    val installedDistroIds by viewModel.installedDistroIds.collectAsState()
+    val privilegeTier by viewModel.privilegeTier.collectAsState()
+    val storageStats by viewModel.storageStats.collectAsState()
     val x11State by viewModel.x11State.collectAsState()
     val processState by viewModel.processState.collectAsState()
     val lastMessage by viewModel.lastMessage.collectAsState()
@@ -138,6 +141,9 @@ private fun BootManagerRoute(
         installState = installState,
         settings = settings,
         hardwareInfo = hardwareInfo,
+        installedDistroIds = installedDistroIds,
+        privilegeTier = privilegeTier,
+        freeStorageBytes = storageStats.freeBytes,
         x11State = x11State,
         desktopRunning = processState is SupervisedState.Running,
         lastMessage = lastMessage,
@@ -145,6 +151,8 @@ private fun BootManagerRoute(
         onBootTarget = { target ->
             viewModel.bootTarget(activity, target, terminalClient)
         },
+        onQuickSelectDistro = { viewModel.quickSelectDistro(it) },
+        onQuickSelectDesktopEnv = { viewModel.quickSelectDesktopEnv(it) },
         onOpenSetup = { viewModel.openUefiSetup() },
         onReturnDesktop = { viewModel.returnToDesktopScreen() },
         onStopSession = { viewModel.stopDesktopSession() },
@@ -174,7 +182,15 @@ private fun UefiSetupRoute(
     val toolTaskLog by viewModel.toolTaskLog.collectAsState()
     val headlessRunning by viewModel.headlessRunning.collectAsState()
     val installedDistroIds by viewModel.installedDistroIds.collectAsState()
+    val installedPackageIds by viewModel.installedPackageIds.collectAsState()
     val latestBackupPath by viewModel.latestBackupPath.collectAsState()
+    val backupsList by viewModel.backupsList.collectAsState()
+    val listeningPorts by viewModel.listeningPorts.collectAsState()
+    val homeFiles by viewModel.homeFiles.collectAsState()
+    val homeRelDir by viewModel.homeRelDir.collectAsState()
+    val webHubUrl by viewModel.webHubUrl.collectAsState()
+    val webHubPin by viewModel.webHubPin.collectAsState()
+    var pendingExportSource by remember { mutableStateOf<LinuxFileEntry?>(null) }
 
     val storagePermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions(),
@@ -185,6 +201,24 @@ private fun UefiSetupRoute(
     ) { uri ->
         if (uri != null) {
             viewModel.importCustomRootfs(activity, uri, settings)
+        }
+    }
+
+    val homeImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            viewModel.importFileToLinuxHome(activity, uri)
+        }
+    }
+
+    val homeExportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("*/*"),
+    ) { uri ->
+        val src = pendingExportSource
+        pendingExportSource = null
+        if (uri != null && src != null) {
+            viewModel.exportLinuxHomeFile(activity, src.file, uri)
         }
     }
 
@@ -204,7 +238,14 @@ private fun UefiSetupRoute(
         toolTaskLog = toolTaskLog,
         headlessRunning = headlessRunning,
         installedDistroIds = installedDistroIds,
+        installedPackageIds = installedPackageIds,
         latestBackupPath = latestBackupPath,
+        backupsList = backupsList,
+        listeningPorts = listeningPorts,
+        homeFiles = homeFiles,
+        homeRelDir = homeRelDir,
+        webHubUrl = webHubUrl,
+        webHubPin = webHubPin,
         onSaveAndExit = { updated ->
             viewModel.saveSettings(updated)
             viewModel.closeUefiSetup()
@@ -219,7 +260,19 @@ private fun UefiSetupRoute(
         onRefreshStorage = { viewModel.refreshStorageStats() },
         onBackupRootfs = { viewModel.backupActiveDistro() },
         onRestoreBackup = { viewModel.restoreLatestBackup() },
+        onRestoreBackupFile = { bk -> viewModel.restoreBackupFile(bk.file) },
+        onDeleteBackupFile = { bk -> viewModel.deleteBackupFile(bk.file) },
         onImportCustomRootfs = { customRootfsLauncher.launch(arrayOf("*/*")) },
+        onVerifyRootfsIntegrity = { de -> viewModel.verifyRootfsIntegrity(de) },
+        onRefreshHomeFiles = { viewModel.refreshHomeFiles() },
+        onOpenHomeDir = { name -> viewModel.openHomeSubdir(name) },
+        onNavigateHomeUp = { viewModel.navigateHomeUp() },
+        onImportFileToHome = { homeImportLauncher.launch(arrayOf("*/*")) },
+        onExportHomeFile = { entry ->
+            pendingExportSource = entry
+            homeExportLauncher.launch(entry.name)
+        },
+        onDeleteHomeFile = { entry -> viewModel.deleteLinuxHomeFile(entry.file) },
         onRefreshShizuku = { viewModel.refreshShizukuAndPhantom() },
         onRequestShizukuPermission = { viewModel.requestShizukuPermission() },
         onDisablePhantomKiller = { viewModel.disablePhantomProcessKiller() },
@@ -229,6 +282,12 @@ private fun UefiSetupRoute(
         onInstallVietnameseFonts = { viewModel.installVietnameseFontsAndLocale(it) },
         onStartSshServer = { viewModel.installAndStartSsh(it) },
         onToggleHeadless = { viewModel.toggleHeadlessSession(activity, it) },
+        onStartCodeServer = { viewModel.startCodeServer(it) },
+        onInstallSoftwarePackage = { pkg, s -> viewModel.installSoftwarePackage(pkg, s) },
+        onRefreshPorts = { viewModel.refreshListeningPorts() },
+        onToggleWebHub = { viewModel.toggleWebHub() },
+        onBuildDiagnosticReport = { viewModel.buildDiagnosticReport() },
+        onBuildSessionLogs = { viewModel.buildSessionLogsText() },
         onRequestStoragePermission = {
             val readGranted = ContextCompat.checkSelfPermission(
                 activity,

@@ -1,6 +1,7 @@
 // Koreon. SPDX-License-Identifier: AGPL-3.0-or-later
 package dev.kryvanta.koreon.input
 
+import android.view.InputDevice
 import android.view.MotionEvent
 import kotlin.math.hypot
 
@@ -41,6 +42,7 @@ class TouchpadInputHandler(
     private var lastTapX = 0f
     private var lastTapY = 0f
     private var dragHoldActive = false
+    private var prevMouseButtonState = 0
 
     fun onTouchEvent(
         event: MotionEvent,
@@ -53,6 +55,10 @@ class TouchpadInputHandler(
         fbLeft: Float = 0f,
         fbTop: Float = 0f,
     ): Boolean {
+        if (event.pointerCount <= 0) return false
+        if (event.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE) {
+            return handleHardwareMouseEvent(event, viewWidth, viewHeight, fbWidth, fbHeight, viewLeft, viewTop, fbLeft, fbTop)
+        }
         return when (mode) {
             PointerMode.TOUCHPAD -> handleTouchpad(event)
             PointerMode.DIRECT_TOUCH -> onDirectTouch(
@@ -66,6 +72,73 @@ class TouchpadInputHandler(
                 fbLeft = fbLeft,
                 fbTop = fbTop,
             )
+        }
+    }
+
+    /**
+     * Forwards physical USB/Bluetooth mouse hover, multi-button clicks, and wheel scroll events.
+     */
+    fun handleHardwareMouseEvent(
+        event: MotionEvent,
+        viewWidth: Float,
+        viewHeight: Float,
+        fbWidth: Float,
+        fbHeight: Float,
+        viewLeft: Float = 0f,
+        viewTop: Float = 0f,
+        fbLeft: Float = 0f,
+        fbTop: Float = 0f,
+    ): Boolean {
+        if (!event.isFromSource(InputDevice.SOURCE_MOUSE) && event.getToolType(0) != MotionEvent.TOOL_TYPE_MOUSE) {
+            return false
+        }
+        val (relFx, relFy) = mapToFramebuffer(
+            x = event.getX(0) - viewLeft,
+            y = event.getY(0) - viewTop,
+            viewWidth = viewWidth,
+            viewHeight = viewHeight,
+            fbWidth = fbWidth,
+            fbHeight = fbHeight,
+        )
+        val fx = fbLeft + relFx
+        val fy = fbTop + relFy
+        return when (event.actionMasked) {
+            MotionEvent.ACTION_SCROLL -> {
+                val vScroll = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
+                val hScroll = event.getAxisValue(MotionEvent.AXIS_HSCROLL)
+                if (vScroll != 0f || hScroll != 0f) {
+                    sink.sendMouseWheelEvent(-hScroll * 64f, -vScroll * 64f)
+                }
+                true
+            }
+            MotionEvent.ACTION_HOVER_MOVE,
+            MotionEvent.ACTION_MOVE -> {
+                sink.sendMouseEvent(fx, fy, X11InputSink.BUTTON_UNDEFINED, down = false, relative = false)
+                true
+            }
+            MotionEvent.ACTION_BUTTON_PRESS,
+            MotionEvent.ACTION_BUTTON_RELEASE,
+            MotionEvent.ACTION_DOWN,
+            MotionEvent.ACTION_UP -> {
+                sink.sendMouseEvent(fx, fy, X11InputSink.BUTTON_UNDEFINED, down = false, relative = false)
+                val newState = event.buttonState
+                val changed = newState xor prevMouseButtonState
+                for (i in MOUSE_BUTTON_MAPPINGS.indices) {
+                    val androidBtn = MOUSE_BUTTON_MAPPINGS[i][0]
+                    if ((changed and androidBtn) != 0) {
+                        val x11Btn = MOUSE_BUTTON_MAPPINGS[i][1]
+                        sink.sendMouseEvent(fx, fy, x11Btn, down = (newState and androidBtn) != 0, relative = false)
+                    }
+                }
+                if (changed == 0 && event.actionMasked == MotionEvent.ACTION_DOWN) {
+                    sink.sendMouseEvent(fx, fy, X11InputSink.BUTTON_LEFT, down = true, relative = false)
+                } else if (changed == 0 && event.actionMasked == MotionEvent.ACTION_UP) {
+                    sink.sendMouseEvent(fx, fy, X11InputSink.BUTTON_LEFT, down = false, relative = false)
+                }
+                prevMouseButtonState = newState
+                true
+            }
+            else -> false
         }
     }
 
@@ -87,10 +160,7 @@ class TouchpadInputHandler(
                 onGestureMove(count, x, y)
                 true
             }
-            MotionEvent.ACTION_POINTER_UP -> {
-                onGesturePointerUp(count - 1)
-                true
-            }
+            MotionEvent.ACTION_POINTER_UP -> true
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 onGestureUp(event.eventTime, cancelled = action == MotionEvent.ACTION_CANCEL)
                 true
@@ -99,7 +169,7 @@ class TouchpadInputHandler(
         }
     }
 
-    internal fun onDirectTouch(
+    private fun onDirectTouch(
         actionMasked: Int,
         x: Float,
         y: Float,
@@ -138,7 +208,7 @@ class TouchpadInputHandler(
         }
     }
 
-    internal fun onGestureDown(pointerCount: Int, x: Float, y: Float, timeMs: Long) {
+    private fun onGestureDown(pointerCount: Int, x: Float, y: Float, timeMs: Long) {
         downX = x
         downY = y
         lastX = x
@@ -161,13 +231,13 @@ class TouchpadInputHandler(
         }
     }
 
-    internal fun onGesturePointerDown(pointerCount: Int, x: Float, y: Float) {
+    private fun onGesturePointerDown(pointerCount: Int, x: Float, y: Float) {
         if (pointerCount > maxPointers) maxPointers = pointerCount
         lastX = x
         lastY = y
     }
 
-    internal fun onGestureMove(pointerCount: Int, x: Float, y: Float) {
+    private fun onGestureMove(pointerCount: Int, x: Float, y: Float) {
         if (pointerCount > maxPointers) maxPointers = pointerCount
         val dx = x - lastX
         val dy = y - lastY
@@ -200,11 +270,7 @@ class TouchpadInputHandler(
         }
     }
 
-    internal fun onGesturePointerUp(remainingPointers: Int) {
-        if (remainingPointers <= 0) return
-    }
-
-    internal fun onGestureUp(timeMs: Long, cancelled: Boolean = false) {
+    private fun onGestureUp(timeMs: Long, cancelled: Boolean = false) {
         if (dragHoldActive) {
             sink.sendMouseEvent(0f, 0f, X11InputSink.BUTTON_LEFT, down = false, relative = true)
             dragHoldActive = false
@@ -234,6 +300,11 @@ class TouchpadInputHandler(
     companion object {
         private const val DOUBLE_TAP_TIMEOUT_MS = 300L
         private const val DOUBLE_TAP_SLOP_PX = 42f
+        private val MOUSE_BUTTON_MAPPINGS = arrayOf(
+            intArrayOf(MotionEvent.BUTTON_PRIMARY, X11InputSink.BUTTON_LEFT),
+            intArrayOf(MotionEvent.BUTTON_TERTIARY, X11InputSink.BUTTON_MIDDLE),
+            intArrayOf(MotionEvent.BUTTON_SECONDARY, X11InputSink.BUTTON_RIGHT),
+        )
 
         fun mapToFramebuffer(
             x: Float,

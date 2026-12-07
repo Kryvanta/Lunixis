@@ -48,7 +48,6 @@ object UefiColors {
     val SurfaceElevated = Color(0xFF212121)
     val SurfaceInteractive = Color(0xFF292929)
     val SurfaceSelected = Color(0x220A84FF)
-    val SurfaceAlt = Color(0xFF181818)
     val Border = Color(0xFF262626)
     val BorderMedium = Color(0x2EFFFFFF)
     val Divider = Color(0xFF202020)
@@ -96,7 +95,6 @@ fun UefiDivider(modifier: Modifier = Modifier) {
 @Composable
 fun UefiTopBar(
     title: String,
-    subtitle: String? = null,
     badge: String? = null,
     rightText: String? = null,
     trailingAction: (@Composable () -> Unit)? = null,
@@ -115,26 +113,15 @@ fun UefiTopBar(
         ) {
             UefiMarkIcon(size = 22.dp)
             Spacer(modifier = Modifier.width(12.dp))
-            Column {
-                Text(
-                    text = title,
-                    color = UefiColors.TextPrimary,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 20.sp,
-                    letterSpacing = (-0.3).sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (!subtitle.isNullOrBlank()) {
-                    Text(
-                        text = subtitle,
-                        color = UefiColors.TextMuted,
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
+            Text(
+                text = title,
+                color = UefiColors.TextPrimary,
+                fontWeight = FontWeight.Bold,
+                fontSize = 20.sp,
+                letterSpacing = (-0.3).sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
         Row(
             verticalAlignment = Alignment.CenterVertically,

@@ -2,7 +2,6 @@
 package dev.kryvanta.koreon.display
 
 import android.content.Context
-import android.graphics.Point
 import android.hardware.display.DisplayManager
 import android.os.Handler
 import android.os.Looper
@@ -16,7 +15,6 @@ data class ExternalDisplayInfo(
     val name: String,
     val width: Int,
     val height: Int,
-    val refreshRate: Float,
 )
 
 /**
@@ -29,14 +27,12 @@ class ExternalDisplayDetector(context: Context) {
 
     fun currentExternalDisplay(): ExternalDisplayInfo? {
         val display = findExternalDisplayObject() ?: return null
-        @Suppress("DEPRECATION")
-        val size = Point().also { display.getRealSize(it) }
+        val mode = display.mode
         return ExternalDisplayInfo(
             displayId = display.displayId,
             name = display.name ?: "External Display",
-            width = size.x.coerceAtLeast(640),
-            height = size.y.coerceAtLeast(480),
-            refreshRate = display.refreshRate,
+            width = mode.physicalWidth.coerceAtLeast(640),
+            height = mode.physicalHeight.coerceAtLeast(480),
         )
     }
 

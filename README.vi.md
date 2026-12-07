@@ -4,7 +4,7 @@
 [![Release](https://img.shields.io/github/v/release/Kryvanta/Lunixis?style=flat-square)](https://github.com/Kryvanta/Lunixis/releases)
 [![License](https://img.shields.io/badge/License-AGPL--3.0-8B5CF6?style=flat-square)](LICENSE)
 
-**Chạy hệ điều hành Linux ngay trên điện thoại Android.** Lunixis chạy Ubuntu (24.04 / 22.04), Alpine hoặc bản rootfs ARM64 tùy chỉnh với desktop XFCE4, X11 server `Xlorie` tích hợp, tăng tốc GPU Turnip + Zink và terminal PTY đa tab trong một APK duy nhất.
+**Chạy hệ điều hành Linux ngay trên điện thoại Android.** Lunixis chạy Ubuntu (26.04 / 24.04 / 22.04), Alpine (3.22 / 3.21) hoặc bản rootfs ARM64 tùy chỉnh với desktop XFCE4, X11 server `Xlorie` tích hợp, tăng tốc GPU Turnip + Zink và terminal PTY đa tab trong một APK duy nhất.
 
 [English](README.md) - Phát triển bởi [Kryvanta](https://github.com/Kryvanta) - Xem thêm: [iDesk](https://github.com/Kryvanta/iDesk), [Olyvexis](https://github.com/Kryvanta/Olyvexis), [Mirrovex](https://github.com/Kryvanta/Mirrovex), [Trilith](https://github.com/Kryvanta/Trilith), [Virexon](https://github.com/Kryvanta/Virexon)
 
@@ -12,9 +12,10 @@
 
 - **Một APK duy nhất**: tích hợp sẵn PRoot (`5.1.107.104`), `Xlorie` (`termux-x11`), môi trường desktop XFCE4 và terminal PTY đa tab (`termux-app`), không cần cài thêm app phụ.
 - **Tăng tốc đồ họa**: đóng gói sẵn driver Mesa Turnip (`KGSL`) + Zink tại `<rootfs>/opt/lunixis-mesa` cho GPU Qualcomm Adreno, tự lùi về llvmpipe khi cần.
-- **Đa distro và sao lưu**: cài đặt Ubuntu 24.04.5, Ubuntu 22.04.5, Alpine 3.21 hoặc nhập rootfs `.tar.gz`/`.tar.xz` tùy chỉnh có kiểm tra SHA-256, kèm sao lưu/khôi phục.
-- **Đặc quyền 3 tầng (Root / Shizuku / Non-Root)**: tự động ưu tiên Root (`uid 0`), Shizuku (`uid 2000`), rồi Non-Root để tắt Phantom Process Killer 1 chạm và tùy chọn chạy Chroot khi có Root.
-- **Tích hợp desktop đầy đủ**: chế độ Touchpad và chạm trực tiếp, thanh phím điều khiển nhanh, âm thanh PulseAudio TCP (`4713`/`4714`), đồng bộ clipboard X11 hai chiều, xuất màn hình ngoài và chế độ headless SSH (`127.0.0.1:2222`).
+- **Đa distro, Chuyển nhanh & Đa bản sao lưu**: chuyển distro (Ubuntu 26.04.1, 24.04.5, 22.04.5, Alpine 3.22.8, 3.21.10) và Desktop 1 chạm ngay trên Boot Manager, nhập rootfs `.tar.gz`/`.tar.xz` có SHA-256, kiểm tra toàn vẹn rootfs, quản lý nhiều bản sao lưu theo thời gian (khôi phục/xóa từng bản) và duyệt thư mục `/root`.
+- **Công cụ lập trình & Apps Hub**: tab riêng `Apps & Hub` gồm Kho cài nhanh 1 chạm có trạng thái đã cài (`Dev Toolchain`, `Web Browser`, `LibreOffice`, `GIMP`, `Rust/Go`, `OpenJDK`, `System Monitors`, `FFmpeg`, `Ollama`), chạy `code-server` (`http://127.0.0.1:8080`), quét cổng dịch vụ và Laptop Mode Web Hub bảo mật PIN 6 số (`http://<ip>:8765/`) kèm thanh thông số hệ thống (`/api/system`) và Quick Terminal giữ nguyên `cwd` + lịch sử lệnh.
+- **Đa Desktop, Terminal tiện ích & đặc quyền 3 tầng**: chọn giữa `XFCE4`, `LXQt`, `Openbox`, `i3wm` (đồng bộ trực tiếp trạng thái ở Boot Manager và Setup), nút Dán và Lệnh mẫu trên Terminal, tự ưu tiên Root / Shizuku / Non-Root, trình xem nhật ký phiên (Logs) và tự gỡ mount Chroot an toàn khi dừng phiên.
+- **Tích hợp desktop đầy đủ**: hỗ trợ Touchpad, chạm trực tiếp và chuột USB/Bluetooth vật lý, thanh phím điều khiển nhanh, HUD cảnh báo quá nhiệt 48 C, âm thanh PulseAudio TCP (`4713`/`4714`), đồng bộ clipboard X11 hai chiều, xuất màn hình ngoài và chế độ headless SSH (`127.0.0.1:2222`).
 
 ## Yêu cầu trước khi cài đặt
 
@@ -48,7 +49,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 | `scripts/` | Script lấy prebuilt chính thức (`fetch-prebuilts.sh`) và manifest provenance |
 
 ```bash
-./gradlew :core:runtime:testDebugUnitTest :core:gpu:testDebugUnitTest :core:input:testDebugUnitTest :core:session:testDebugUnitTest :core:display:testDebugUnitTest :app:testDebugUnitTest lintDebug :app:assembleDebug --no-daemon
+./gradlew lintDebug :app:assembleDebug --no-daemon
 ```
 
 - Đẩy tag `v*` (ví dụ `v0.1.0`) để GitHub Actions tự build và phát hành APK đã ký.

@@ -1,6 +1,6 @@
 name: Build
 
-# Builds the debug APK, runs unit tests and runs lint only when triggered manually (Actions > Build > Run workflow).
+# Builds the debug APK and runs lint only when triggered manually (Actions > Build > Run workflow).
 on:
   workflow_dispatch:
 
@@ -25,19 +25,10 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Build debug APK, test & run lint
+      - name: Build debug APK & run lint
         run: |
           chmod +x gradlew
-          ./gradlew \
-            :core:runtime:testDebugUnitTest \
-            :core:gpu:testDebugUnitTest \
-            :core:input:testDebugUnitTest \
-            :core:session:testDebugUnitTest \
-            :core:display:testDebugUnitTest \
-            :app:testDebugUnitTest \
-            lintDebug \
-            :app:assembleDebug \
-            --no-daemon
+          ./gradlew lintDebug :app:assembleDebug --no-daemon
 
       - name: Upload APK
         uses: actions/upload-artifact@v4

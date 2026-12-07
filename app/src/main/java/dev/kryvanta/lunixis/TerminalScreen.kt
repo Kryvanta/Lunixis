@@ -1,6 +1,8 @@
 // Koreon. SPDX-License-Identifier: AGPL-3.0-or-later
 package dev.kryvanta.lunixis
 
+import android.content.ClipboardManager
+import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
 import android.view.inputmethod.InputMethodManager
@@ -21,8 +23,11 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -44,6 +49,15 @@ import dev.kryvanta.koreon.terminal.ExtraKeysBar
 import dev.kryvanta.koreon.terminal.KoreonTerminalClient
 import dev.kryvanta.koreon.terminal.TerminalExtraKeysState
 
+private val TERMINAL_SNIPPETS = listOf(
+    "apt update" to "apt-get update && apt-get upgrade -y\n",
+    "htop" to "htop\n",
+    "free -h" to "free -h && df -h /\n",
+    "ip -br a" to "ip -br a\n",
+    "code-server" to "code-server --bind-addr 127.0.0.1:8080 --auth none &\n",
+    "clear" to "clear\n",
+)
+
 @Composable
 fun TerminalScreen(
     distroName: String,
@@ -63,6 +77,14 @@ fun TerminalScreen(
     val context = LocalContext.current
     var terminalViewRef by remember { mutableStateOf<TerminalView?>(null) }
     var fontSizePx by remember { mutableIntStateOf(28) }
+    var showSnippets by remember { mutableStateOf(false) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            terminalViewRef = null
+            onTerminalViewChanged(null)
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -98,9 +120,34 @@ fun TerminalScreen(
                     )
                 }
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(DeskRadius.Small))
+                            .background(UefiColors.SurfaceElevated)
+                            .clickable {
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                val clipText = cm?.primaryClip?.takeIf { it.itemCount > 0 }
+                                    ?.getItemAt(0)?.coerceToText(context)?.toString()
+                                if (!clipText.isNullOrEmpty()) {
+                                    session?.write(clipText)
+                                }
+                            }
+                            .padding(horizontal = 8.dp, vertical = 5.dp),
+                    ) {
+                        Text(text = stringResource(R.string.term_paste), color = UefiColors.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(DeskRadius.Small))
+                            .background(UefiColors.SurfaceElevated)
+                            .clickable { showSnippets = true }
+                            .padding(horizontal = 8.dp, vertical = 5.dp),
+                    ) {
+                        Text(text = stringResource(R.string.term_snippets), color = UefiColors.Accent, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                    }
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(DeskRadius.Small))
@@ -109,7 +156,7 @@ fun TerminalScreen(
                                 fontSizePx = (fontSizePx - 3).coerceAtLeast(16)
                                 terminalViewRef?.setTextSize(fontSizePx)
                             }
-                            .padding(horizontal = 9.dp, vertical = 5.dp),
+                            .padding(horizontal = 8.dp, vertical = 5.dp),
                     ) {
                         Text(text = "A-", color = UefiColors.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                     }
@@ -121,7 +168,7 @@ fun TerminalScreen(
                                 fontSizePx = (fontSizePx + 3).coerceAtMost(46)
                                 terminalViewRef?.setTextSize(fontSizePx)
                             }
-                            .padding(horizontal = 9.dp, vertical = 5.dp),
+                            .padding(horizontal = 8.dp, vertical = 5.dp),
                     ) {
                         Text(text = "A+", color = UefiColors.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                     }
@@ -130,7 +177,7 @@ fun TerminalScreen(
                             .clip(RoundedCornerShape(DeskRadius.Small))
                             .background(UefiColors.SurfaceElevated)
                             .clickable(onClick = onBackHome)
-                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                            .padding(horizontal = 9.dp, vertical = 5.dp),
                     ) {
                         Text(
                             text = stringResource(R.string.back_home),
@@ -241,7 +288,41 @@ fun TerminalScreen(
                 val view = terminalViewRef ?: return@ExtraKeysBar
                 view.requestFocus()
                 val imm = context.getSystemService(InputMethodManager::class.java)
-                imm?.toggleSoftInput(InputMethodManager.SHOW_FORCED, 0)
+                imm?.showSoftInput(view, InputMethodManager.SHOW_IMPLICIT)
+            },
+        )
+    }
+
+    if (showSnippets) {
+        AlertDialog(
+            containerColor = UefiColors.SurfaceElevated,
+            titleContentColor = UefiColors.TextPrimary,
+            textContentColor = UefiColors.TextMuted,
+            onDismissRequest = { showSnippets = false },
+            title = { Text(stringResource(R.string.term_snippets), fontWeight = FontWeight.SemiBold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for ((label, cmd) in TERMINAL_SNIPPETS) {
+                        UefiSelectableItem(
+                            selected = false,
+                            onClick = {
+                                showSnippets = false
+                                session?.write(cmd)
+                            },
+                        ) {
+                            Column {
+                                Text(text = label, color = UefiColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                Text(text = cmd.trim(), color = UefiColors.TextMuted, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showSnippets = false }) {
+                    Text(stringResource(R.string.btn_cancel), color = UefiColors.TextPrimary)
+                }
             },
         )
     }

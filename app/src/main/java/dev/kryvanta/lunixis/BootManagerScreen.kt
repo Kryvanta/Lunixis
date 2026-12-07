@@ -5,6 +5,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,6 +45,7 @@ import androidx.compose.ui.unit.sp
 import dev.kryvanta.koreon.display.X11State
 import dev.kryvanta.koreon.input.PointerMode
 import dev.kryvanta.koreon.runtime.DistroCatalog
+import dev.kryvanta.koreon.session.shizuku.PrivilegeTier
 import kotlinx.coroutines.delay
 
 @Composable
@@ -52,11 +54,16 @@ fun BootManagerScreen(
     installState: InstallState,
     settings: LunixisSettings,
     hardwareInfo: DeviceHardwareInfo,
+    installedDistroIds: Set<String> = emptySet(),
+    privilegeTier: PrivilegeTier = PrivilegeTier.NONE,
+    freeStorageBytes: Long = 0L,
     x11State: X11State,
     desktopRunning: Boolean,
     lastMessage: String?,
     onSelectTarget: (BootTarget) -> Unit,
     onBootTarget: (BootTarget) -> Unit,
+    onQuickSelectDistro: (String) -> Unit = {},
+    onQuickSelectDesktopEnv: (DesktopEnvironment) -> Unit = {},
     onOpenSetup: () -> Unit,
     onReturnDesktop: () -> Unit,
     onStopSession: () -> Unit,
@@ -81,11 +88,12 @@ fun BootManagerScreen(
     }
 
     val readyState = installState as? InstallState.Ready
-    val xfceReady = readyState?.xfceInstalled == true
+    val activeDe = settings.desktopEnvironment
+    val deReady = readyState?.isDesktopReady(activeDe) == true
     val rootfsReady = readyState != null
 
     val selectedReady = when (selectedTarget) {
-        BootTarget.DESKTOP_XFCE -> xfceReady
+        BootTarget.DESKTOP_XFCE -> deReady
         BootTarget.TERMINAL -> rootfsReady
     }
 
@@ -194,11 +202,86 @@ fun BootManagerScreen(
 
                 UefiCard(cornerRadius = DeskRadius.Card, padding = 12.dp) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val privLabel = privilegeTier.displayLabel(includeUid = true)
+                        val freeLabel = if (freeStorageBytes > 0L) DeviceProbe.formatBytes(freeStorageBytes) else "-"
+                        Text(
+                            text = "$privLabel | Free Storage $freeLabel | RAM ${DeviceProbe.formatBytes(hardwareInfo.totalRamBytes)}",
+                            color = UefiColors.TextMuted,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            for (distro in DistroCatalog.ALL) {
+                                val selected = settings.selectedDistroId == distro.id
+                                val isReadyDistro = distro.id in installedDistroIds
+                                val label = "${distro.displayName.substringBefore(" LTS").substringBefore(" (")} ${if (isReadyDistro) "*" else ""}".trim()
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(DeskRadius.Small))
+                                        .background(if (selected) UefiColors.Accent else UefiColors.SurfaceInteractive)
+                                        .clickable {
+                                            autoBootCancelled = true
+                                            onQuickSelectDistro(distro.id)
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                                ) {
+                                    Text(
+                                        text = label,
+                                        color = if (selected) Color.White else UefiColors.TextPrimary,
+                                        fontSize = 11.sp,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    )
+                                }
+                            }
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            for (de in DesktopEnvironment.entries) {
+                                val selected = settings.desktopEnvironment == de
+                                val installed = readyState?.isDesktopReady(de) == true
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(DeskRadius.Small))
+                                        .background(if (selected) UefiColors.SurfaceSelected else UefiColors.SurfaceInteractive)
+                                        .border(
+                                            1.dp,
+                                            if (selected) UefiColors.Accent else UefiColors.Border,
+                                            RoundedCornerShape(DeskRadius.Small),
+                                        )
+                                        .clickable {
+                                            autoBootCancelled = true
+                                            onQuickSelectDesktopEnv(de)
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                                ) {
+                                    Text(
+                                        text = if (installed) "${de.label} *" else de.label,
+                                        color = if (selected) UefiColors.Accent else UefiColors.TextMuted,
+                                        fontSize = 11.sp,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                UefiCard(cornerRadius = DeskRadius.Card, padding = 12.dp) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         BootTargetRow(
-                            title = stringResource(R.string.target_xfce_title),
-                            subtitle = stringResource(R.string.target_xfce_sub),
-                            badge = if (xfceReady) stringResource(R.string.badge_ready) else "~120 MB",
-                            badgeReady = xfceReady,
+                            title = "${activeDe.label} Desktop",
+                            subtitle = activeDe.description,
+                            badge = if (deReady) stringResource(R.string.badge_ready) else "~120 MB",
+                            badgeReady = deReady,
                             selected = selectedTarget == BootTarget.DESKTOP_XFCE,
                             icon = { tint -> MonitorIcon(tint = tint, size = 20.dp) },
                             onClick = {

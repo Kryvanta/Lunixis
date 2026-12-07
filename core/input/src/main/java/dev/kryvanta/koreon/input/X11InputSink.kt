@@ -5,13 +5,11 @@ import com.termux.x11.LorieView
 import com.termux.x11.input.InputStub
 
 /**
- * Abstraction for X11 pointer and keyboard event delivery, testable without native JNI.
+ * Abstraction for X11 pointer event delivery.
  */
 interface X11InputSink {
     fun sendMouseEvent(x: Float, y: Float, button: Int, down: Boolean, relative: Boolean)
     fun sendMouseWheelEvent(deltaX: Float, deltaY: Float)
-    fun sendKeyEvent(scanCode: Int, keyCode: Int, down: Boolean): Boolean
-    fun sendTextEvent(utf8Bytes: ByteArray)
 
     companion object {
         const val BUTTON_UNDEFINED = InputStub.BUTTON_UNDEFINED
@@ -28,13 +26,5 @@ class LorieInputSink(private val lorieView: LorieView) : X11InputSink {
 
     override fun sendMouseWheelEvent(deltaX: Float, deltaY: Float) {
         lorieView.sendMouseWheelEvent(deltaX, deltaY)
-    }
-
-    override fun sendKeyEvent(scanCode: Int, keyCode: Int, down: Boolean): Boolean {
-        return lorieView.sendKeyEvent(scanCode, keyCode, down)
-    }
-
-    override fun sendTextEvent(utf8Bytes: ByteArray) {
-        lorieView.sendTextEvent(utf8Bytes)
     }
 }
