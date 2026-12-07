@@ -50,6 +50,8 @@ class PRootEnvironment(context: Context) {
 
     fun isMesaInstalled(): Boolean = MesaDriverInstaller.isInstalled(rootfsDir)
 
+    fun isPulseAudioInstalled(): Boolean = File(rootfsDir, "usr/bin/pulseaudio").exists()
+
     fun effectiveGpuConfig(settings: LunixisSettings = LunixisSettings()): EffectiveGpuConfig =
         GpuProbe.resolveConfig(
             requestedMode = settings.gpuDriverMode,
@@ -61,8 +63,8 @@ class PRootEnvironment(context: Context) {
     fun prepareRootfs(settings: LunixisSettings = LunixisSettings()) {
         ensureHostDirectories()
         listOf(
-            "root", "tmp", "var/tmp", "dev", "proc", "sys", "mnt/sdcard",
-            "usr/sbin", "etc/apt/apt.conf.d", "etc/dpkg/dpkg.cfg.d", "etc/profile.d",
+            "root", "root/.config/pulse", "tmp", "var/tmp", "dev", "proc", "sys", "mnt/sdcard",
+            "usr/sbin", "etc/apt/apt.conf.d", "etc/dpkg/dpkg.cfg.d", "etc/profile.d", "etc/pulse",
         ).forEach { File(rootfsDir, it).mkdirs() }
 
         if (DistroRepository.hasGuestShell(rootfsDir)) {
@@ -125,7 +127,8 @@ class PRootEnvironment(context: Context) {
             }
         }
         File(rootfsDir, "etc/profile.d/lunixis.sh").writeText(profileExports)
-        writeDesktopConfigsAndLaunchers()
+        writePulseAudioConfigs(settings)
+        writeDesktopConfigsAndLaunchers(settings)
 
         val autostartFile = File(rootfsDir, "root/.lunixis_autostart.sh")
         if (settings.autostartScript.isNotBlank()) {
@@ -297,9 +300,10 @@ class PRootEnvironment(context: Context) {
             "apk update && apk add --no-cache " +
                 "bash xfwm4 xfce4-panel xfce4-session xfce4-settings xfdesktop xfce4-terminal " +
                 "thunar mousepad dbus-x11 xsetroot setxkbmap font-noto font-dejavu " +
+                "pulseaudio pulseaudio-utils " +
                 "mesa-vulkan-freedreno mesa-dri-gallium firefox || " +
                 "(apk add --no-cache bash xfwm4 xfce4-panel xfce4-session xfce4-settings xfdesktop " +
-                "xfce4-terminal thunar dbus-x11 xsetroot font-dejavu)"
+                "xfce4-terminal thunar dbus-x11 xsetroot font-dejavu pulseaudio pulseaudio-utils)"
         } else {
             val ubuntuCodename = if (activeDistro.id.startsWith("ubuntu-22.04")) "jammy" else "noble"
             "DEBIAN_FRONTEND=noninteractive dpkg --configure -a && apt-get update && " +
@@ -313,6 +317,7 @@ class PRootEnvironment(context: Context) {
                 "DEBIAN_FRONTEND=noninteractive apt-get install -y --fix-broken --no-install-recommends " +
                 "xfwm4 xfce4-panel xfce4-session xfce4-settings xfdesktop4 xfce4-terminal " +
                 "thunar mousepad galculator xfce4-appfinder xfce4-taskmanager " +
+                "pulseaudio pulseaudio-utils " +
                 "chromium arc-theme tango-icon-theme fonts-dejavu-core dbus-x11 x11-xserver-utils xkb-data && " +
                 "(update-alternatives --install /usr/bin/x-www-browser x-www-browser /usr/local/bin/lunixis-open-web 200 || true)"
         }
@@ -411,6 +416,9 @@ class PRootEnvironment(context: Context) {
     fun startCodeServerCommand(settings: LunixisSettings = LunixisSettings(), port: Int = 8080): List<String> =
         guestShellScriptCommand(buildCodeServerStartScript(port), settings)
 
+    fun startPulseAudioCommand(settings: LunixisSettings = LunixisSettings()): List<String> =
+        guestShellScriptCommand(audioPreamble(settings), settings)
+
     fun guestShellScriptCommand(script: String, settings: LunixisSettings = LunixisSettings()): List<String> =
         buildCommand(listOf(resolvedGuestShell(), "-c", script), settings)
 
@@ -442,22 +450,47 @@ class PRootEnvironment(context: Context) {
         }
     }
 
+    private fun writePulseAudioConfigs(settings: LunixisSettings) {
+        val pulseEtcDir = File(rootfsDir, "etc/pulse").apply { mkdirs() }
+        File(pulseEtcDir, "lunixis.pa").writeText(
+            "load-module module-null-sink sink_name=auto_null sink_properties=device.description=Lunixis_Audio rate=44100 format=s16le channels=2\n" +
+                "set-default-sink auto_null\n" +
+                "load-module module-native-protocol-unix auth-anonymous=1\n" +
+                "load-module module-native-protocol-tcp auth-ip-acl=127.0.0.1 auth-anonymous=1 port=4713 listen=127.0.0.1\n" +
+                "load-module module-simple-protocol-tcp rate=44100 format=s16le channels=2 source=auto_null.monitor record=true playback=false port=4714 listen=127.0.0.1\n"
+        )
+        val clientPulseDir = File(rootfsDir, "root/.config/pulse").apply { mkdirs() }
+        val clientConf = buildString {
+            appendLine("autospawn = no")
+            appendLine("enable-shm = no")
+            if (settings.audioEnabled) {
+                appendLine("default-server = 127.0.0.1:4713")
+            }
+        }
+        File(clientPulseDir, "client.conf").writeText(clientConf)
+    }
+
     private fun audioPreamble(settings: LunixisSettings): String {
         if (!settings.audioEnabled) return ""
         return "if command -v pulseaudio >/dev/null 2>&1; then " +
-            "pulseaudio --kill >/dev/null 2>&1 || true; " +
-            "pulseaudio --start --exit-idle-time=-1 >/dev/null 2>&1 || true; " +
-            "pactl load-module module-native-protocol-tcp auth-ip-acl=127.0.0.1 port=4713 listen=127.0.0.1 >/dev/null 2>&1 || true; " +
-            "pactl load-module module-simple-protocol-tcp rate=44100 format=s16le channels=2 source=auto_null.monitor record=true port=4714 listen=127.0.0.1 >/dev/null 2>&1 || true; " +
+            "mkdir -p /tmp/pulse && chmod 700 /tmp/pulse; " +
+            "env -u PULSE_SERVER pulseaudio --kill >/dev/null 2>&1 || true; " +
+            "rm -f /tmp/pulse/pid /tmp/pulse/native; " +
+            "env -u PULSE_SERVER pulseaudio -n -F /etc/pulse/lunixis.pa " +
+            "--daemonize=yes --exit-idle-time=-1 --disable-shm=yes " +
+            "--realtime=no --high-priority=no " +
+            "--log-target=file:/tmp/lunixis-pulseaudio.log --log-level=notice " +
+            "|| true; " +
             "fi; "
     }
 
-    private fun writeDesktopConfigsAndLaunchers() {
+    private fun writeDesktopConfigsAndLaunchers(settings: LunixisSettings) {
         val binDir = File(rootfsDir, "usr/local/bin").apply { mkdirs() }
-        writeAppLauncher(binDir, "lunixis-open-apps", "xfce4-appfinder")
-        writeAppLauncher(binDir, "lunixis-open-term", "xfce4-terminal")
-        writeAppLauncher(binDir, "lunixis-open-files", "thunar", fallbackBinary = "pcmanfm")
-        writeAppLauncher(binDir, "lunixis-open-editor", "mousepad")
+        val audioEnabled = settings.audioEnabled
+        writeAppLauncher(binDir, "lunixis-open-apps", "xfce4-appfinder", audioEnabled = audioEnabled)
+        writeAppLauncher(binDir, "lunixis-open-term", "xfce4-terminal", audioEnabled = audioEnabled)
+        writeAppLauncher(binDir, "lunixis-open-files", "thunar", fallbackBinary = "pcmanfm", audioEnabled = audioEnabled)
+        writeAppLauncher(binDir, "lunixis-open-editor", "mousepad", audioEnabled = audioEnabled)
         writeAppLauncher(
             binDir,
             "lunixis-open-web",
@@ -465,9 +498,10 @@ class PRootEnvironment(context: Context) {
             fallbackBinary = "chromium-browser",
             extraArgs = "--no-sandbox --disable-dev-shm-usage --disable-gpu --disable-gpu-compositing --no-first-run --test-type --password-store=basic --user-data-dir=/root/.config/chromium",
             useExec = true,
+            audioEnabled = audioEnabled,
         )
-        writeAppLauncher(binDir, "lunixis-open-calc", "galculator")
-        writeAppLauncher(binDir, "lunixis-open-tasks", "xfce4-taskmanager")
+        writeAppLauncher(binDir, "lunixis-open-calc", "galculator", audioEnabled = audioEnabled)
+        writeAppLauncher(binDir, "lunixis-open-tasks", "xfce4-taskmanager", audioEnabled = audioEnabled)
 
         writeChromiumDefaults()
 
@@ -691,9 +725,15 @@ class PRootEnvironment(context: Context) {
         fallbackBinary: String = "",
         extraArgs: String = "",
         useExec: Boolean = false,
+        audioEnabled: Boolean = true,
     ) {
         val f = File(binDir, scriptName)
         val argsPart = if (extraArgs.isNotBlank()) " $extraArgs" else ""
+        val pulseExport = if (audioEnabled) {
+            "export PULSE_SERVER=\"\${PULSE_SERVER:-127.0.0.1:4713}\"\n|"
+        } else {
+            ""
+        }
         val launchLine = if (useExec) {
             """exec "${'$'}TARGET"$argsPart "${'$'}@" >/tmp/$scriptName.log 2>&1"""
         } else {
@@ -704,7 +744,7 @@ class PRootEnvironment(context: Context) {
             |#!/bin/sh
             |export DISPLAY="${'$'}{DISPLAY:-:0}"
             |export XDG_RUNTIME_DIR="${'$'}{XDG_RUNTIME_DIR:-/tmp}"
-            |export GTK_THEME="Arc-Dark"
+            |${pulseExport}export GTK_THEME="Arc-Dark"
             |export NO_AT_BRIDGE=1
             |export GDK_BACKEND=x11
             |export GSK_RENDERER=cairo
@@ -775,25 +815,25 @@ class PRootEnvironment(context: Context) {
         fun buildDesktopInstallScript(de: DesktopEnvironment, pm: PackageManagerType): String = when (de) {
             DesktopEnvironment.XFCE4 -> ""
             DesktopEnvironment.LXQT -> if (pm == PackageManagerType.APK) {
-                "apk update && apk add --no-cache lxqt-desktop openbox qterminal pcmanfm-qt dbus-x11 xsetroot font-dejavu"
+                "apk update && apk add --no-cache lxqt-desktop openbox qterminal pcmanfm-qt dbus-x11 xsetroot font-dejavu pulseaudio pulseaudio-utils"
             } else {
                 "DEBIAN_FRONTEND=noninteractive dpkg --configure -a && apt-get update && " +
                     "DEBIAN_FRONTEND=noninteractive apt-get install -y --fix-broken --no-install-recommends " +
-                    "lxqt-core openbox qterminal pcmanfm-qt dbus-x11 x11-xserver-utils fonts-dejavu-core"
+                    "lxqt-core openbox qterminal pcmanfm-qt dbus-x11 x11-xserver-utils fonts-dejavu-core pulseaudio pulseaudio-utils"
             }
             DesktopEnvironment.OPENBOX -> if (pm == PackageManagerType.APK) {
-                "apk update && apk add --no-cache openbox obconf lxterminal tint2 dbus-x11 xsetroot font-dejavu"
+                "apk update && apk add --no-cache openbox obconf lxterminal tint2 dbus-x11 xsetroot font-dejavu pulseaudio pulseaudio-utils"
             } else {
                 "DEBIAN_FRONTEND=noninteractive dpkg --configure -a && apt-get update && " +
                     "DEBIAN_FRONTEND=noninteractive apt-get install -y --fix-broken --no-install-recommends " +
-                    "openbox tint2 lxterminal thunar dbus-x11 x11-xserver-utils fonts-dejavu-core"
+                    "openbox tint2 lxterminal thunar dbus-x11 x11-xserver-utils fonts-dejavu-core pulseaudio pulseaudio-utils"
             }
             DesktopEnvironment.I3 -> if (pm == PackageManagerType.APK) {
-                "apk update && apk add --no-cache i3wm i3status dmenu xfce4-terminal dbus-x11 xsetroot font-dejavu"
+                "apk update && apk add --no-cache i3wm i3status dmenu xfce4-terminal dbus-x11 xsetroot font-dejavu pulseaudio pulseaudio-utils"
             } else {
                 "DEBIAN_FRONTEND=noninteractive dpkg --configure -a && apt-get update && " +
                     "DEBIAN_FRONTEND=noninteractive apt-get install -y --fix-broken --no-install-recommends " +
-                    "i3 i3status suckless-tools xfce4-terminal dbus-x11 x11-xserver-utils fonts-dejavu-core"
+                    "i3 i3status suckless-tools xfce4-terminal dbus-x11 x11-xserver-utils fonts-dejavu-core pulseaudio pulseaudio-utils"
             }
         }
 

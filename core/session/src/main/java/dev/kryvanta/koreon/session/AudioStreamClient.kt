@@ -57,10 +57,12 @@ class AudioStreamClient(private val port: Int = 4714) {
     }
 
     private fun runLoop() {
+        var consecutiveErrors = 0
         while (running) {
             val socket = Socket()
             try {
                 socket.connect(InetSocketAddress("127.0.0.1", port), 1500)
+                socket.tcpNoDelay = true
                 socket.soTimeout = 2000
                 synchronized(this) {
                     if (!running) {
@@ -69,12 +71,14 @@ class AudioStreamClient(private val port: Int = 4714) {
                     }
                     activeSocket = socket
                 }
+                consecutiveErrors = 0
 
                 val minBuf = AudioTrack.getMinBufferSize(
                     44100,
                     AudioFormat.CHANNEL_OUT_STEREO,
                     AudioFormat.ENCODING_PCM_16BIT,
-                ).coerceAtLeast(8192)
+                ).coerceAtLeast(4096)
+                val trackBufBytes = (minBuf * 2).coerceAtLeast(8192)
 
                 val track = AudioTrack.Builder()
                     .setAudioAttributes(
@@ -90,7 +94,7 @@ class AudioStreamClient(private val port: Int = 4714) {
                             .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
                             .build(),
                     )
-                    .setBufferSizeInBytes(minBuf)
+                    .setBufferSizeInBytes(trackBufBytes)
                     .setTransferMode(AudioTrack.MODE_STREAM)
                     .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
                     .build()
@@ -98,17 +102,25 @@ class AudioStreamClient(private val port: Int = 4714) {
                 try {
                     track.play()
                     val buf = ByteArray(4096)
+                    var carry = 0
                     val input = socket.getInputStream()
                     while (running) {
                         val n = try {
-                            input.read(buf)
+                            input.read(buf, carry, buf.size - carry)
                         } catch (_: SocketTimeoutException) {
                             continue
                         }
                         if (n <= 0) break
-                        if (!muted) {
-                            track.write(buf, 0, n)
+                        val total = carry + n
+                        val aligned = total and (PCM_FRAME_BYTES - 1).inv()
+                        if (aligned > 0 && !muted) {
+                            track.write(buf, 0, aligned)
                         }
+                        val rem = total - aligned
+                        if (rem > 0) {
+                            System.arraycopy(buf, aligned, buf, 0, rem)
+                        }
+                        carry = rem
                     }
                 } finally {
                     runCatching { track.stop() }
@@ -116,9 +128,12 @@ class AudioStreamClient(private val port: Int = 4714) {
                 }
             } catch (e: Exception) {
                 if (!running) break
-                Log.w("AudioStreamClient", "Audio stream error, reconnecting: ${e.message}")
+                consecutiveErrors++
+                if (consecutiveErrors == 1 || consecutiveErrors % 10 == 0) {
+                    Log.w("AudioStreamClient", "Audio stream error ($consecutiveErrors), reconnecting: ${e.message}")
+                }
                 try {
-                    Thread.sleep(1500)
+                    Thread.sleep(if (consecutiveErrors <= 5) 500L else 1500L)
                 } catch (_: InterruptedException) {
                     break
                 }
@@ -131,5 +146,9 @@ class AudioStreamClient(private val port: Int = 4714) {
                 }
             }
         }
+    }
+
+    private companion object {
+        const val PCM_FRAME_BYTES = 4
     }
 }

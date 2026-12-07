@@ -321,6 +321,14 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
             appendLine("\n--- GPU Diagnostics ---")
             appendLine(gpuOut)
         }
+        val paLog = File(prootEnv.sharedTmpDir, "lunixis-pulseaudio.log")
+        if (paLog.isFile && paLog.length() > 0L) {
+            val tailLines = runCatching { paLog.readLines().takeLast(25) }.getOrNull().orEmpty()
+            if (tailLines.isNotEmpty()) {
+                appendLine("\n--- PulseAudio Log ---")
+                tailLines.forEach { appendLine(it) }
+            }
+        }
     }.trim()
 
     fun toggleWebHub() {
@@ -680,6 +688,31 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
                         throw IllegalStateException(msg)
                     }
                 }
+                if (updatedSettings.audioEnabled && !withContext(Dispatchers.IO) { prootEnv.isPulseAudioInstalled() }) {
+                    updateStep("pkgs", BootStepStatus.ACTIVE, 0.70f, "Installing PulseAudio...")
+                    val audioTail = ArrayDeque<String>(MAX_BOOT_LOG_LINES)
+                    var lastAudioLogEmitNs = 0L
+                    desktopSupervisor.runAndStream(
+                        command = prootEnv.installAudioToolsCommand(updatedSettings),
+                        environment = prootEnv.hostEnvironmentMap(updatedSettings),
+                        workingDir = prootEnv.filesRoot,
+                        cancelled = cancelBoot,
+                    ) { line ->
+                        if (audioTail.size >= MAX_BOOT_LOG_LINES) audioTail.removeFirst()
+                        audioTail.addLast(line)
+                        val now = System.nanoTime()
+                        if (now - lastAudioLogEmitNs >= PROGRESS_EMIT_INTERVAL_NS) {
+                            lastAudioLogEmitNs = now
+                            val snapshot = audioTail.toList()
+                            _bootProgress.update { current ->
+                                current.copy(
+                                    statusDetail = line.take(96),
+                                    recentLogs = snapshot,
+                                )
+                            }
+                        }
+                    }
+                }
                 updateStep("pkgs", BootStepStatus.DONE, 0.75f, "${desktopEnv.label} ready")
 
                 // Step 3: Embedded X11 server (Xlorie)
@@ -955,12 +988,24 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
             settings = settings,
             startLog = "Đang cài PulseAudio trong ${prootEnv.activeDistro.displayName}...",
         ) {
-            streamToolCommand(
+            val resultMsg = streamToolCommand(
                 command = prootEnv.installAudioToolsCommand(settings),
                 settings = settings,
                 successMessage = "Đã cài xong PulseAudio (module-simple-protocol-tcp).",
                 failurePrefix = "apt-get kết thúc với mã",
             )
+            if (settings.audioEnabled &&
+                withContext(Dispatchers.IO) { prootEnv.isPulseAudioInstalled() } &&
+                desktopSupervisor.isRunning()
+            ) {
+                desktopSupervisor.runAndStream(
+                    command = prootEnv.startPulseAudioCommand(settings),
+                    environment = prootEnv.hostEnvironmentMap(settings),
+                    workingDir = prootEnv.filesRoot,
+                )
+                audioClient.start()
+            }
+            resultMsg
         }
     }
 
