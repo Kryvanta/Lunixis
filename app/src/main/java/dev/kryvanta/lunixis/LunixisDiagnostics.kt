@@ -1,11 +1,11 @@
-// Koreon. SPDX-License-Identifier: AGPL-3.0-or-later
+// Lunixis. SPDX-License-Identifier: AGPL-3.0-or-later
 package dev.kryvanta.lunixis
 
 import android.content.Context
-import dev.kryvanta.koreon.gpu.EffectiveGpuConfig
-import dev.kryvanta.koreon.session.ListeningPort
-import dev.kryvanta.koreon.session.shizuku.PhantomProcessStatus
-import dev.kryvanta.koreon.session.shizuku.PrivilegeTier
+import dev.kryvanta.lunixis.gpu.EffectiveGpuConfig
+import dev.kryvanta.lunixis.session.ListeningPort
+import dev.kryvanta.lunixis.session.shizuku.PhantomProcessStatus
+import dev.kryvanta.lunixis.session.shizuku.PrivilegeTier
 import java.util.Locale
 
 /**

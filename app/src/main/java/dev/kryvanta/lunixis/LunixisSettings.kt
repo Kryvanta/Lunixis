@@ -1,11 +1,11 @@
-// Koreon. SPDX-License-Identifier: AGPL-3.0-or-later
+// Lunixis. SPDX-License-Identifier: AGPL-3.0-or-later
 package dev.kryvanta.lunixis
 
 import android.content.Context
 import com.termux.x11.LorieViewConfig
-import dev.kryvanta.koreon.gpu.GpuDriverMode
-import dev.kryvanta.koreon.input.PointerMode
-import dev.kryvanta.koreon.runtime.DistroCatalog
+import dev.kryvanta.lunixis.gpu.GpuDriverMode
+import dev.kryvanta.lunixis.input.PointerMode
+import dev.kryvanta.lunixis.runtime.DistroCatalog
 
 enum class BootTarget {
     DESKTOP_XFCE,

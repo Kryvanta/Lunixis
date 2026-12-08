@@ -1,4 +1,4 @@
-// Koreon. SPDX-License-Identifier: AGPL-3.0-or-later
+// Lunixis. SPDX-License-Identifier: AGPL-3.0-or-later
 package dev.kryvanta.lunixis
 
 import androidx.compose.foundation.background
@@ -36,7 +36,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.kryvanta.koreon.display.X11State
+import dev.kryvanta.lunixis.display.X11State
 
 @Composable
 fun BootProgressScreen(
@@ -46,8 +46,8 @@ fun BootProgressScreen(
     onRetry: () -> Unit,
 ) {
     val (displayLabel, dotColor) = when (x11State) {
-        is X11State.Running -> "display: RUNNING (Xlorie :0)" to UefiColors.Success
-        is X11State.Starting -> "display: CONNECTING... (Xlorie :0)" to UefiColors.Warn
+        is X11State.Running -> "display: RUNNING (X11 :0)" to UefiColors.Success
+        is X11State.Starting -> "display: CONNECTING... (X11 :0)" to UefiColors.Warn
         is X11State.Error -> "display: ERROR (${x11State.message})" to UefiColors.Error
         is X11State.Stopped -> "display: STANDBY" to UefiColors.TextMuted
     }
@@ -181,7 +181,7 @@ fun BootProgressScreen(
                                 .fillMaxWidth()
                                 .height(124.dp)
                                 .clip(RoundedCornerShape(DeskRadius.Control))
-                                .background(Color(0xFF080808))
+                                .background(UefiColors.Bg)
                                 .border(1.dp, UefiColors.Border, RoundedCornerShape(DeskRadius.Control))
                                 .verticalScroll(logScrollState)
                                 .padding(12.dp),

@@ -1,7 +1,7 @@
-// Koreon. SPDX-License-Identifier: AGPL-3.0-or-later
+// Lunixis. SPDX-License-Identifier: AGPL-3.0-or-later
 package dev.kryvanta.lunixis
 
-import dev.kryvanta.koreon.runtime.PackageManagerType
+import dev.kryvanta.lunixis.runtime.PackageManagerType
 import java.io.File
 
 data class SoftwarePackage(

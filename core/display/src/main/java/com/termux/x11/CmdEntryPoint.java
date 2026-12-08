@@ -1,4 +1,4 @@
-// Modified from termux/termux-x11 (GPL-3.0-only) on 2026-12-06 for in-APK XlorieServerService.
+// Embedded X11 entry point for in-APK LunixisX11Service.
 package com.termux.x11;
 
 import android.annotation.SuppressLint;
@@ -18,7 +18,7 @@ import dalvik.annotation.optimization.CriticalNative;
 @Keep
 @SuppressLint({"StaticFieldLeak", "UnsafeDynamicallyLoadedCode"})
 public class CmdEntryPoint extends ICmdEntryInterface.Stub {
-    public static final String ACTION_START = "dev.kryvanta.koreon.display.ACTION_X11_READY";
+    public static final String ACTION_START = "dev.kryvanta.lunixis.display.ACTION_X11_READY";
     static final Handler handler;
     public static Context ctx;
     private final Intent intent;
@@ -28,7 +28,7 @@ public class CmdEntryPoint extends ICmdEntryInterface.Stub {
         ctx = appContext.getApplicationContext();
         intent = createIntent();
         if (!start(args)) {
-            throw new IllegalStateException("Failed to start Xlorie server");
+            throw new IllegalStateException("Failed to start X11 server");
         }
     }
 
@@ -43,7 +43,7 @@ public class CmdEntryPoint extends ICmdEntryInterface.Stub {
         return i;
     }
 
-    @SuppressWarnings("unused") // Called from native libXlorie.so
+    @SuppressWarnings("unused") // Called from native X11 JNI
     private void sendBroadcast() {
         synchronized (this) {
             if (broadcastPending) return;
@@ -61,7 +61,7 @@ public class CmdEntryPoint extends ICmdEntryInterface.Stub {
         }, 150);
     }
 
-    @SuppressWarnings("unused") // Called from native libXlorie.so
+    @SuppressWarnings("unused") // Called from native X11 JNI
     private void sendBroadcastDelayed() {
         if (!connected() && ctx != null) {
             try {
@@ -72,7 +72,7 @@ public class CmdEntryPoint extends ICmdEntryInterface.Stub {
     }
 
     @Keep
-    @SuppressWarnings("unused") // Called from native libXlorie.so
+    @SuppressWarnings("unused") // Called from native X11 JNI
     private void setDocumentTag(String tag) {
     }
 

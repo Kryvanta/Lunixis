@@ -1,4 +1,4 @@
-// Modified from termux/termux-x11 (GPL-3.0-only) on 2026-12-06 to decouple from standalone MainActivity.
+// Decoupled from standalone Activity for in-APK X11 rendering.
 package com.termux.x11;
 
 import android.annotation.SuppressLint;
@@ -402,6 +402,26 @@ public class LorieView extends SurfaceView implements InputStub {
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
+        destroyHeadless();
+    }
+
+    /** Configures viewport and X RandR output when rendering offscreen into a MediaCodec Surface. */
+    public void configureHeadlessOutput(int width, int height, int framerate) {
+        dimensionsFrozen = true;
+        setCvtDimensions(Math.max(16, width), Math.max(16, height));
+        viewport.set(0, 0, Math.max(16, width), Math.max(16, height));
+        inputViewport.set(viewport);
+        inputSourceLeft = 0.f;
+        inputSourceTop = 0.f;
+        inputSourceWidth = p.x;
+        inputSourceHeight = p.y;
+        setViewport(mNativeContext, 0, 0, viewport.width(), viewport.height(), p.x, p.y, 0);
+        updateInputTransform();
+        sendWindowChange(mNativeContext, p.x, p.y, Math.max(1, framerate), "external");
+    }
+
+    /** Releases native LorieView context when used headless outside a Window. */
+    public void destroyHeadless() {
         if (mNativeContext != 0) {
             nativeDestroy(mNativeContext);
             mNativeContext = 0;
@@ -497,8 +517,14 @@ public class LorieView extends SurfaceView implements InputStub {
     }
 
     private void sendWindowChange() {
+        if (keyForwardTarget != null) {
+            return;
+        }
         String name;
-        int framerate = (int) (getDisplay() != null ? getDisplay().getRefreshRate() : 30);
+        int framerate = getDisplay() != null ? Math.round(getDisplay().getRefreshRate()) : 60;
+        if (framerate < 1) {
+            framerate = 60;
+        }
 
         if (getDisplay() == null || getDisplay().getDisplayId() == Display.DEFAULT_DISPLAY)
             name = "builtin";
@@ -781,8 +807,7 @@ public class LorieView extends SurfaceView implements InputStub {
         else
             outAttrs.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS | InputType.TYPE_TEXT_VARIATION_NORMAL;
         outAttrs.actionLabel = "↵";
-        // Note that IME_ACTION_NONE cannot be used as that makes it impossible to input newlines using the on-screen
-        // keyboard on Android TV (see https://github.com/termux/termux-app/issues/221).
+        // IME_ACTION_NONE prevents entering newlines via the on-screen keyboard on Android TV.
         outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_FULLSCREEN;
         return mConnection;
     }

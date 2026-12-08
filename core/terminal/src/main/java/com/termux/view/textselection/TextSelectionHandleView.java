@@ -12,7 +12,7 @@ import android.view.ViewParent;
 import android.view.WindowManager;
 import android.widget.PopupWindow;
 
-import dev.kryvanta.koreon.terminal.R;
+import dev.kryvanta.lunixis.terminal.R;
 import com.termux.view.TerminalView;
 
 @SuppressLint("ViewConstructor")

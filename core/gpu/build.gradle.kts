@@ -1,4 +1,4 @@
-// Koreon. SPDX-License-Identifier: AGPL-3.0-or-later
+// Lunixis. SPDX-License-Identifier: AGPL-3.0-or-later
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -7,7 +7,7 @@ plugins {
 }
 
 android {
-    namespace = "dev.kryvanta.koreon.gpu"
+    namespace = "dev.kryvanta.lunixis.gpu"
     compileSdk = 35
 
     defaultConfig {

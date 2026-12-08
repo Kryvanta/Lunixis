@@ -1,4 +1,4 @@
-// Koreon. SPDX-License-Identifier: AGPL-3.0-or-later
+// Lunixis. SPDX-License-Identifier: AGPL-3.0-or-later
 package dev.kryvanta.lunixis
 
 import android.app.Application
@@ -8,23 +8,23 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.termux.terminal.TerminalSession
 import com.termux.terminal.TerminalSessionClient
-import dev.kryvanta.koreon.display.ExternalDisplayDetector
-import dev.kryvanta.koreon.display.ExternalDisplayInfo
-import dev.kryvanta.koreon.display.X11SessionController
-import dev.kryvanta.koreon.display.X11State
-import dev.kryvanta.koreon.session.AudioStreamClient
-import dev.kryvanta.koreon.session.KoreonSessionService
-import dev.kryvanta.koreon.session.LinuxWebHubServer
-import dev.kryvanta.koreon.session.ListeningPort
-import dev.kryvanta.koreon.session.PortScanner
-import dev.kryvanta.koreon.session.ProcessSupervisor
-import dev.kryvanta.koreon.session.SupervisedState
-import dev.kryvanta.koreon.session.shizuku.PhantomProcessHelper
-import dev.kryvanta.koreon.session.shizuku.PhantomProcessStatus
-import dev.kryvanta.koreon.session.shizuku.PrivilegeTier
-import dev.kryvanta.koreon.session.shizuku.RootPrivilegeHelper
-import dev.kryvanta.koreon.session.shizuku.ShizukuManager
-import dev.kryvanta.koreon.session.shizuku.ShizukuState
+import dev.kryvanta.lunixis.display.ExternalDisplayDetector
+import dev.kryvanta.lunixis.display.ExternalDisplayInfo
+import dev.kryvanta.lunixis.display.X11SessionController
+import dev.kryvanta.lunixis.display.X11State
+import dev.kryvanta.lunixis.session.AudioStreamClient
+import dev.kryvanta.lunixis.session.LunixisSessionService
+import dev.kryvanta.lunixis.session.LinuxWebHubServer
+import dev.kryvanta.lunixis.session.ListeningPort
+import dev.kryvanta.lunixis.session.PortScanner
+import dev.kryvanta.lunixis.session.ProcessSupervisor
+import dev.kryvanta.lunixis.session.SupervisedState
+import dev.kryvanta.lunixis.session.shizuku.PhantomProcessHelper
+import dev.kryvanta.lunixis.session.shizuku.PhantomProcessStatus
+import dev.kryvanta.lunixis.session.shizuku.PrivilegeTier
+import dev.kryvanta.lunixis.session.shizuku.RootPrivilegeHelper
+import dev.kryvanta.lunixis.session.shizuku.ShizukuManager
+import dev.kryvanta.lunixis.session.shizuku.ShizukuState
 import java.io.File
 import java.io.FileOutputStream
 import kotlinx.coroutines.CancellationException
@@ -183,12 +183,14 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
     val webHubPin: StateFlow<String?> = _webHubPin.asStateFlow()
 
     private var webHubServer: LinuxWebHubServer? = null
+    private val mdnsAdvertiser = MdnsAdvertiser(application)
 
     val isAudioMuted: StateFlow<Boolean> = audioClient.isMuted
     val shizukuState: StateFlow<ShizukuState> = ShizukuManager.state
     private val _privilegeTier = MutableStateFlow(PrivilegeTier.NONE)
     val privilegeTier: StateFlow<PrivilegeTier> = _privilegeTier.asStateFlow()
     val x11State: StateFlow<X11State> = x11Controller.state
+    val webStreamActive: StateFlow<Boolean> = x11Controller.webStreamActive
     val processState: StateFlow<SupervisedState> = desktopSupervisor.state
 
     private val _terminalTabs = MutableStateFlow<List<TerminalTab>>(emptyList())
@@ -211,7 +213,7 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
     private var lastPreparedWebHubKey: Triple<String, Boolean, Boolean>? = null
 
     init {
-        KoreonSessionService.onStopRequested = {
+        LunixisSessionService.onStopRequested = {
             stopDesktopSession()
         }
         viewModelScope.launch {
@@ -334,6 +336,9 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
     fun toggleWebHub() {
         val current = webHubServer
         if (current != null && current.isRunning()) {
+            audioClient.onPcmChunk = null
+            audioClient.localPlaybackSuppressed = false
+            mdnsAdvertiser.stop()
             current.stop()
             webHubServer = null
             _webHubUrl.value = null
@@ -342,12 +347,54 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
         }
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
-                val server = LinuxWebHubServer(
+                lateinit var server: LinuxWebHubServer
+                val bridge = object : LinuxWebHubServer.DesktopStreamBridge {
+                    override fun isDesktopRunning(): Boolean = x11Controller.state.value is X11State.Running
+
+                    override fun startDesktopStream(width: Int, height: Int): Pair<Int, Int>? {
+                        val started = x11Controller.startWebStream(width, height) { data, ptsUs, isKey, isConfig ->
+                            server.broadcastDesktopPacket(data, ptsUs, isKey, isConfig)
+                        }
+                        if (started != null) {
+                            audioClient.localPlaybackSuppressed = true
+                        }
+                        return started
+                    }
+
+                    override fun stopDesktopStream() {
+                        audioClient.localPlaybackSuppressed = false
+                        x11Controller.stopWebStream()
+                    }
+
+                    override fun requestKeyFrame() = x11Controller.requestWebStreamKeyFrame()
+
+                    override fun sendMouse(x: Float, y: Float, button: Int, down: Boolean) =
+                        x11Controller.sendWebMouse(x, y, button, down)
+
+                    override fun sendWheel(deltaX: Float, deltaY: Float) =
+                        x11Controller.sendWebWheel(deltaX, deltaY)
+
+                    override fun sendKey(scanCode: Int, keyCode: Int, down: Boolean) =
+                        x11Controller.sendWebKey(scanCode, keyCode, down)
+
+                    override fun sendText(text: String) =
+                        x11Controller.sendWebText(text)
+                }
+                val assetReader: (String) -> ByteArray? = { assetPath ->
+                    runCatching {
+                        getApplication<Application>().assets.open(assetPath).use { it.readBytes() }
+                    }.getOrNull()
+                }
+                server = LinuxWebHubServer(
                     homeRootProvider = { LinuxFileBridge.homeDir(prootEnv.rootfsDir) },
                     commandExecutor = { cmd -> runWebHubGuestCommand(cmd) },
                     systemInfoProvider = { buildWebHubSystemInfo() },
+                    assetReader = assetReader,
+                    desktopBridge = bridge,
                 )
                 server.start()
+                mdnsAdvertiser.start(server.boundPort)
+                audioClient.onPcmChunk = { pcm, len -> server.broadcastDesktopAudio(pcm, len) }
                 webHubServer = server
                 _webHubUrl.value = server.authenticatedLanUrl()
                 _webHubPin.value = server.pairingPin
@@ -355,6 +402,10 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
                 _lastMessage.value = "Laptop Hub error: ${err.message}"
             }
         }
+    }
+
+    fun stopWebDesktopStream() {
+        x11Controller.stopWebStream()
     }
 
     private fun buildWebHubSystemInfo(): Map<String, String> {
@@ -715,9 +766,9 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
                 }
                 updateStep("pkgs", BootStepStatus.DONE, 0.75f, "${desktopEnv.label} ready")
 
-                // Step 3: Embedded X11 server (Xlorie)
-                updateStep("x11", BootStepStatus.ACTIVE, 0.82f, "Xlorie :0")
-                KoreonSessionService.start(
+                // Step 3: Embedded X11 server
+                updateStep("x11", BootStepStatus.ACTIVE, 0.82f, "X11 :0")
+                LunixisSessionService.start(
                     context = context,
                     title = context.getString(R.string.app_name),
                     subtitle = context.getString(R.string.session_running),
@@ -727,7 +778,7 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
                     xkbConfigRoot = java.io.File(prootEnv.rootfsDir, "usr/share/X11/xkb"),
                 )
                 if (x11Started.isFailure) {
-                    throw x11Started.exceptionOrNull() ?: IllegalStateException("Xlorie failed")
+                    throw x11Started.exceptionOrNull() ?: IllegalStateException("X11 server failed")
                 }
                 updateStep("x11", BootStepStatus.DONE, 0.92f, "X11 :0 connected")
 
@@ -891,8 +942,8 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
 
     fun togglePointerMode() {
         val next = when (_settings.value.pointerMode) {
-            dev.kryvanta.koreon.input.PointerMode.TOUCHPAD -> dev.kryvanta.koreon.input.PointerMode.DIRECT_TOUCH
-            dev.kryvanta.koreon.input.PointerMode.DIRECT_TOUCH -> dev.kryvanta.koreon.input.PointerMode.TOUCHPAD
+            dev.kryvanta.lunixis.input.PointerMode.TOUCHPAD -> dev.kryvanta.lunixis.input.PointerMode.DIRECT_TOUCH
+            dev.kryvanta.lunixis.input.PointerMode.DIRECT_TOUCH -> dev.kryvanta.lunixis.input.PointerMode.TOUCHPAD
         }
         saveSettings(_settings.value.copy(pointerMode = next))
     }
@@ -903,7 +954,7 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
             audioClient.stop()
             desktopSupervisor.stop()
             x11Controller.stopServer()
-            KoreonSessionService.stop(getApplication())
+            LunixisSessionService.stop(getApplication())
             releaseChrootMountsIfNeeded(runOnDaemonThread = asyncChrootUnmount)
             activeDesktopSession = null
             _headlessRunning.value = false
@@ -1285,10 +1336,10 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
                 stopDesktopSession()
             }
             withContext(Dispatchers.IO) { prootEnv.prepareRootfs(settings) }
-            KoreonSessionService.start(
+            LunixisSessionService.start(
                 context = context,
                 title = "${prootEnv.activeDistro.displayName} (Headless)",
-                subtitle = "Chạy nền không Xlorie",
+                subtitle = "Chạy nền không X11",
             )
             desktopSupervisor.start(
                 label = "Headless",
@@ -1306,7 +1357,7 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
 
     fun stopHeadlessSession() {
         desktopSupervisor.stop()
-        KoreonSessionService.stop(getApplication())
+        LunixisSessionService.stop(getApplication())
         releaseChrootMountsIfNeeded()
         _headlessRunning.value = false
     }
@@ -1358,12 +1409,15 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
 
     override fun onCleared() {
         super.onCleared()
-        KoreonSessionService.onStopRequested = null
+        LunixisSessionService.onStopRequested = null
         timerJob?.cancel()
         bootJob?.cancel()
         refreshJob?.cancel()
         storageScanJob?.cancel()
         openTerminalJob?.cancel()
+        audioClient.onPcmChunk = null
+        audioClient.localPlaybackSuppressed = false
+        mdnsAdvertiser.stop()
         webHubServer?.stop()
         webHubServer = null
         _webHubUrl.value = null

@@ -1,7 +1,9 @@
-// Koreon. SPDX-License-Identifier: AGPL-3.0-or-later
+// Lunixis. SPDX-License-Identifier: AGPL-3.0-or-later
 package dev.kryvanta.lunixis
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Bundle
@@ -14,19 +16,25 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.core.content.ContextCompat
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import com.termux.view.TerminalView
-import dev.kryvanta.koreon.session.SupervisedState
-import dev.kryvanta.koreon.session.shizuku.ShizukuManager
-import dev.kryvanta.koreon.terminal.KoreonTerminalClient
-import dev.kryvanta.koreon.terminal.TerminalExtraKeysState
+import dev.kryvanta.lunixis.session.SupervisedState
+import dev.kryvanta.lunixis.session.shizuku.ShizukuManager
+import dev.kryvanta.lunixis.terminal.LunixisTerminalClient
+import dev.kryvanta.lunixis.terminal.TerminalExtraKeysState
 
 private val UefiColorScheme = darkColorScheme(
     primary = UefiColors.PrimaryBtn,
@@ -50,16 +58,21 @@ class MainActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
         ShizukuManager.init(applicationContext)
+        LunixisCrashReporter.install(applicationContext)
+        LunixisUpdateChecker.init(applicationContext)
 
         setContent {
             MaterialTheme(colorScheme = UefiColorScheme) {
                 val activeScreen by viewModel.activeScreen.collectAsState()
+                var crashReport by rememberSaveable {
+                    mutableStateOf(LunixisCrashReporter.takeLastReport(this@MainActivity))
+                }
 
                 var extraKeysState by remember { mutableStateOf(TerminalExtraKeysState()) }
                 var activeTerminalView by remember { mutableStateOf<TerminalView?>(null) }
 
                 val terminalClient = remember(this) {
-                    KoreonTerminalClient(
+                    LunixisTerminalClient(
                         context = this,
                         getTerminalView = { activeTerminalView },
                         isCtrlActive = { extraKeysState.ctrlActive },
@@ -108,6 +121,34 @@ class MainActivity : ComponentActivity() {
                         terminalClient = terminalClient,
                     )
                 }
+
+                crashReport?.let { report ->
+                    AlertDialog(
+                        containerColor = UefiColors.SurfaceElevated,
+                        titleContentColor = UefiColors.TextPrimary,
+                        textContentColor = UefiColors.TextMuted,
+                        onDismissRequest = { crashReport = null },
+                        title = { Text("Lunixis", fontWeight = FontWeight.SemiBold) },
+                        text = { Text(stringResource(R.string.crash_notice)) },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                LunixisUpdateChecker.openUrl(this@MainActivity, LunixisCrashReporter.issueUrl(report))
+                                crashReport = null
+                            }) {
+                                Text(stringResource(R.string.crash_send), color = UefiColors.Accent)
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = {
+                                getSystemService(ClipboardManager::class.java)
+                                    ?.setPrimaryClip(ClipData.newPlainText("Lunixis crash", report))
+                                crashReport = null
+                            }) {
+                                Text(stringResource(R.string.crash_copy), color = UefiColors.TextPrimary)
+                            }
+                        },
+                    )
+                }
             }
         }
     }
@@ -116,6 +157,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         ShizukuManager.refresh()
         viewModel.refreshSystemInfo(scanStorage = false)
+        LunixisUpdateChecker.checkIfDue(this)
     }
 }
 
@@ -123,7 +165,7 @@ class MainActivity : ComponentActivity() {
 private fun BootManagerRoute(
     activity: MainActivity,
     viewModel: LunixisViewModel,
-    terminalClient: KoreonTerminalClient,
+    terminalClient: LunixisTerminalClient,
 ) {
     val selectedTarget by viewModel.selectedTarget.collectAsState()
     val installState by viewModel.installState.collectAsState()
@@ -164,7 +206,7 @@ private fun BootManagerRoute(
 private fun UefiSetupRoute(
     activity: MainActivity,
     viewModel: LunixisViewModel,
-    terminalClient: KoreonTerminalClient,
+    terminalClient: LunixisTerminalClient,
 ) {
     BackHandler { viewModel.closeUefiSetup() }
     val settings by viewModel.settings.collectAsState()
@@ -313,7 +355,7 @@ private fun UefiSetupRoute(
 private fun BootProgressRoute(
     activity: MainActivity,
     viewModel: LunixisViewModel,
-    terminalClient: KoreonTerminalClient,
+    terminalClient: LunixisTerminalClient,
 ) {
     BackHandler { viewModel.cancelBootProgress() }
     val bootProgress by viewModel.bootProgress.collectAsState()
@@ -332,7 +374,7 @@ private fun BootProgressRoute(
 @Composable
 private fun TerminalRoute(
     viewModel: LunixisViewModel,
-    terminalClient: KoreonTerminalClient,
+    terminalClient: LunixisTerminalClient,
     extraKeysState: TerminalExtraKeysState,
     onTerminalViewChanged: (TerminalView?) -> Unit,
     onToggleCtrl: () -> Unit,
@@ -362,7 +404,7 @@ private fun TerminalRoute(
 @Composable
 private fun DesktopRoute(
     viewModel: LunixisViewModel,
-    terminalClient: KoreonTerminalClient,
+    terminalClient: LunixisTerminalClient,
 ) {
     BackHandler { viewModel.showBootManagerScreen() }
     val x11State by viewModel.x11State.collectAsState()
@@ -370,6 +412,7 @@ private fun DesktopRoute(
     val desktopStatus by viewModel.desktopStatus.collectAsState()
     val isAudioMuted by viewModel.isAudioMuted.collectAsState()
     val externalDisplay by viewModel.externalDisplay.collectAsState()
+    val webStreamActive by viewModel.webStreamActive.collectAsState()
 
     DesktopScreen(
         x11Controller = viewModel.x11Controller,
@@ -379,6 +422,8 @@ private fun DesktopRoute(
         settings = settings,
         statusMessage = desktopStatus,
         isAudioMuted = isAudioMuted,
+        webStreamActive = webStreamActive,
+        onStopWebStream = { viewModel.stopWebDesktopStream() },
         onTogglePointerMode = { viewModel.togglePointerMode() },
         onToggleMute = { viewModel.toggleAudioMute() },
         onToggleStatsOverlay = { viewModel.toggleStatsOverlay() },

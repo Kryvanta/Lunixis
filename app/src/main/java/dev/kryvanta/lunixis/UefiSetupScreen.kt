@@ -1,4 +1,4 @@
-// Koreon. SPDX-License-Identifier: AGPL-3.0-or-later
+// Lunixis. SPDX-License-Identifier: AGPL-3.0-or-later
 package dev.kryvanta.lunixis
 
 import android.content.ClipData
@@ -6,6 +6,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -15,9 +16,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -37,23 +40,26 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.kryvanta.koreon.gpu.GpuDriverMode
-import dev.kryvanta.koreon.gpu.GpuProbe
-import dev.kryvanta.koreon.input.PointerMode
-import dev.kryvanta.koreon.runtime.DistroCatalog
-import dev.kryvanta.koreon.session.ListeningPort
-import dev.kryvanta.koreon.session.shizuku.PhantomProcessHelper
-import dev.kryvanta.koreon.session.shizuku.PhantomProcessStatus
-import dev.kryvanta.koreon.session.shizuku.PrivilegeTier
-import dev.kryvanta.koreon.session.shizuku.ShizukuState
+import dev.kryvanta.lunixis.gpu.GpuDriverMode
+import dev.kryvanta.lunixis.gpu.GpuProbe
+import dev.kryvanta.lunixis.input.PointerMode
+import dev.kryvanta.lunixis.runtime.DistroCatalog
+import dev.kryvanta.lunixis.session.ListeningPort
+import dev.kryvanta.lunixis.session.shizuku.PhantomProcessHelper
+import dev.kryvanta.lunixis.session.shizuku.PhantomProcessStatus
+import dev.kryvanta.lunixis.session.shizuku.PrivilegeTier
+import dev.kryvanta.lunixis.session.shizuku.ShizukuState
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -645,9 +651,15 @@ private fun MainTabContent(
     }
 
     UefiSectionLabel(stringResource(R.string.sec_distro_select))
+    var showLegacyDistros by remember(draft.selectedDistroId, installedDistroIds) {
+        mutableStateOf(
+            DistroCatalog.ALL.any { it.isLegacy && (it.id == draft.selectedDistroId || it.id in installedDistroIds) },
+        )
+    }
+    val distrosToShow = if (showLegacyDistros) DistroCatalog.ALL else DistroCatalog.PRIMARY
     UefiCard(cornerRadius = DeskRadius.Card, padding = 12.dp) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (distro in DistroCatalog.ALL) {
+            for (distro in distrosToShow) {
                 val installed = distro.id in installedDistroIds
                 UefiSelectableItem(
                     selected = draft.selectedDistroId == distro.id,
@@ -680,6 +692,10 @@ private fun MainTabContent(
                     }
                 }
             }
+            UefiSecondaryButton(
+                text = stringResource(if (showLegacyDistros) R.string.btn_hide_legacy_distros else R.string.btn_show_legacy_distros),
+                onClick = { showLegacyDistros = !showLegacyDistros },
+            )
         }
     }
 
@@ -1501,6 +1517,30 @@ private fun ToolsTabContent(
         },
         modifier = Modifier.fillMaxWidth(),
     )
+
+    UefiSecondaryButton(
+        text = stringResource(R.string.btn_report_bug),
+        onClick = {
+            onFocus("report_bug")
+            LunixisUpdateChecker.openUrl(context, LunixisCrashReporter.bugReportUrl())
+        },
+        modifier = Modifier.fillMaxWidth(),
+    )
+
+    LunixisUpdateCard(
+        selectedKey = selectedKey,
+        onFocus = onFocus,
+    )
+
+    Text(
+        text = "Lunixis ${LunixisUpdateChecker.current} - Kryvanta",
+        color = UefiColors.TextSubtle,
+        fontSize = 12.sp,
+        textAlign = TextAlign.Center,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp, bottom = 8.dp),
+    )
 }
 
 @Composable
@@ -1540,6 +1580,45 @@ private fun AppsTabContent(
                 },
             )
             if (webHubUrl != null) {
+                val qr = remember(webHubUrl) { QrCode.encode(webHubUrl) }
+                if (qr != null) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp, bottom = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(152.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color.White)
+                                .padding(10.dp),
+                        ) {
+                            Canvas(Modifier.fillMaxWidth().fillMaxHeight()) {
+                                val cell = size.width / qr.size
+                                for (y in 0 until qr.size) {
+                                    for (x in 0 until qr.size) {
+                                        if (qr[x, y]) {
+                                            drawRect(
+                                                Color.Black,
+                                                topLeft = Offset(x * cell, y * cell),
+                                                size = Size(cell + 0.5f, cell + 0.5f),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = stringResource(R.string.hub_qr_hint),
+                            color = UefiColors.TextMuted,
+                            fontSize = 12.sp,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
                 if (!webHubPin.isNullOrBlank()) {
                     InfoLine(stringResource(R.string.label_pairing_pin), webHubPin)
                 }
@@ -1550,7 +1629,10 @@ private fun AppsTabContent(
                 )
                 UefiSecondaryButton(
                     text = stringResource(R.string.btn_copy_adb_forward_hub),
-                    onClick = { copyToClipboard(context, "adb forward tcp:8765 tcp:8765") },
+                    onClick = {
+                        val hubPort = webHubUrl.substringAfterLast(':').substringBefore('/').toIntOrNull() ?: 8768
+                        copyToClipboard(context, "adb forward tcp:$hubPort tcp:$hubPort")
+                    },
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -1734,7 +1816,7 @@ private fun SaveExitTabContent(
 }
 
 @Composable
-private fun InfoLine(label: String, value: String) {
+internal fun InfoLine(label: String, value: String) {
     Row(
         modifier = Modifier
             .fillMaxWidth()

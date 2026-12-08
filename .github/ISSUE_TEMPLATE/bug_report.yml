@@ -20,7 +20,7 @@ body:
     id: version
     attributes:
       label: Lunixis version and distro
-      placeholder: "Lunixis 0.1.0, Ubuntu 24.04 ARM64"
+      placeholder: "Lunixis 0.2.0, Ubuntu 24.04 ARM64"
     validations:
       required: true
   - type: dropdown
@@ -30,8 +30,9 @@ body:
       options:
         - Rootfs download / extraction
         - Package install (XFCE4 / tools)
-        - Xlorie / Desktop graphics (Turnip / Zink)
+        - X11 / Desktop graphics (Turnip / Zink)
         - Terminal PTY
+        - Laptop Mode Web Hub (QR / H.264 / Audio)
         - External display / Input
         - Root Chroot / Shizuku
     validations:
@@ -39,5 +40,7 @@ body:
   - type: textarea
     id: logs
     attributes:
-      label: Error message or logcat (if any)
+      label: Diagnostics or error report (if any)
+      description: |
+        Use **System -> Copy diagnostics**, or tap **Copy error** on the crash recovery dialog, and paste here.
       render: text

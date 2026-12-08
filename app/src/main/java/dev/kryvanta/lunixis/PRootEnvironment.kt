@@ -1,16 +1,16 @@
-// Koreon. SPDX-License-Identifier: AGPL-3.0-or-later
+// Lunixis. SPDX-License-Identifier: AGPL-3.0-or-later
 package dev.kryvanta.lunixis
 
 import android.content.Context
 import android.os.Environment
 import android.system.Os
-import dev.kryvanta.koreon.gpu.EffectiveGpuConfig
-import dev.kryvanta.koreon.gpu.GpuProbe
-import dev.kryvanta.koreon.gpu.MesaDriverInstaller
-import dev.kryvanta.koreon.runtime.DistroCatalog
-import dev.kryvanta.koreon.runtime.DistroEntry
-import dev.kryvanta.koreon.runtime.PackageManagerType
-import dev.kryvanta.koreon.session.shizuku.RootPrivilegeHelper
+import dev.kryvanta.lunixis.gpu.EffectiveGpuConfig
+import dev.kryvanta.lunixis.gpu.GpuProbe
+import dev.kryvanta.lunixis.gpu.MesaDriverInstaller
+import dev.kryvanta.lunixis.runtime.DistroCatalog
+import dev.kryvanta.lunixis.runtime.DistroEntry
+import dev.kryvanta.lunixis.runtime.PackageManagerType
+import dev.kryvanta.lunixis.session.shizuku.RootPrivilegeHelper
 import java.io.File
 import java.nio.file.Files
 
@@ -788,7 +788,7 @@ class PRootEnvironment(context: Context) {
         writeIfMissing(File(procFakeDir, "uptime"), "1200.00 4000.00\n")
         writeIfMissing(
             File(procFakeDir, "version"),
-            "Linux version 6.2.0-koreon-proot (koreon@android) (gcc) #1 SMP PREEMPT\n"
+            "Linux version 6.2.0-lunixis-proot (lunixis@android) (gcc) #1 SMP PREEMPT\n"
         )
         writeIfMissing(File(procFakeDir, "vmstat"), "nr_free_pages 524288\n")
     }

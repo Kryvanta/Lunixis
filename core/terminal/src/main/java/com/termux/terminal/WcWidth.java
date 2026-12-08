@@ -1,21 +1,10 @@
 package com.termux.terminal;
 
 /**
- * Implementation of wcwidth(3) for Unicode 15.
- *
- * Implementation from https://github.com/jquast/wcwidth but we return 0 for unprintable characters.
- *
- * IMPORTANT:
- * Must be kept in sync with the following:
- * https://github.com/termux/wcwidth
- * https://github.com/termux/libandroid-support
- * https://github.com/termux/termux-packages/tree/master/packages/libandroid-support
+ * Implementation of wcwidth(3) for Unicode 15, returning 0 for unprintable characters.
  */
 public final class WcWidth {
 
-    // From https://github.com/jquast/wcwidth/blob/master/wcwidth/table_zero.py
-    // from https://github.com/jquast/wcwidth/pull/64
-    // at commit 1b9b6585b0080ea5cb88dc9815796505724793fe (2022-12-16):
     private static final int[][] ZERO_WIDTH = {
         {0x00300, 0x0036f},  // Combining Grave Accent  ..Combining Latin Small Le
         {0x00483, 0x00489},  // Combining Cyrillic Titlo..Combining Cyrillic Milli
@@ -362,9 +351,6 @@ public final class WcWidth {
         {0xe0100, 0xe01ef},  // Variation Selector-17   ..Variation Selector-256
     };
 
-    // https://github.com/jquast/wcwidth/blob/master/wcwidth/table_wide.py
-    // from https://github.com/jquast/wcwidth/pull/64
-    // at commit 1b9b6585b0080ea5cb88dc9815796505724793fe (2022-12-16):
     private static final int[][] WIDE_EASTASIAN = {
         {0x01100, 0x0115f},  // Hangul Choseong Kiyeok  ..Hangul Choseong Filler
         {0x0231a, 0x0231b},  // Watch                   ..Hourglass
@@ -522,8 +508,7 @@ public final class WcWidth {
             return 0;
         }
 
-        // C0/C1 control characters
-        // Termux change: Return 0 instead of -1.
+        // C0/C1 control characters return 0 width instead of -1.
         if (ucs < 32 || (0x07F <= ucs && ucs < 0x0A0)) return 0;
 
         // combining characters with zero width

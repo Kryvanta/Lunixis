@@ -9,22 +9,7 @@ import java.util.Objects;
 import java.util.Stack;
 
 /**
- * Renders text into a screen. Contains all the terminal-specific knowledge and state. Emulates a subset of the X Window
- * System xterm terminal, which in turn is an emulator for a subset of the Digital Equipment Corporation vt100 terminal.
- * <p>
- * References:
- * <ul>
- * <li>http://invisible-island.net/xterm/ctlseqs/ctlseqs.html</li>
- * <li>http://en.wikipedia.org/wiki/ANSI_escape_code</li>
- * <li>http://man.he.net/man4/console_codes</li>
- * <li>http://bazaar.launchpad.net/~leonerd/libvterm/trunk/view/head:/src/state.c</li>
- * <li>http://www.columbia.edu/~kermit/k95manual/iso2022.html</li>
- * <li>http://www.vt100.net/docs/vt510-rm/chapter4</li>
- * <li>http://en.wikipedia.org/wiki/ISO/IEC_2022 - for 7-bit and 8-bit GL GR explanation</li>
- * <li>http://bjh21.me.uk/all-escapes/all-escapes.txt - extensive!</li>
- * <li>http://woldlab.caltech.edu/~diane/kde4.10/workingdir/kubuntu/konsole/doc/developer/old-documents/VT100/techref.
- * html - document for konsole - accessible!</li>
- * </ul>
+ * Terminal screen state and VT100/xterm escape sequence emulator.
  */
 public final class TerminalEmulator {
 
@@ -318,7 +303,6 @@ public final class TerminalEmulator {
                 return DECSET_BIT_BRACKETED_PASTE_MODE;
             default:
                 return -1;
-            // throw new IllegalArgumentException("Unsupported decset: " + decsetBit);
         }
     }
 
@@ -536,7 +520,7 @@ public final class TerminalEmulator {
                 // Not a UTF-8 continuation byte so replace the entire sequence up to now with the replacement char:
                 mUtf8Index = mUtf8ToFollow = 0;
                 emitCodePoint(UNICODE_REPLACEMENT_CHAR);
-                // The Unicode Standard Version 6.2 – Core Specification
+                // The Unicode Standard Version 6.2 - Core Specification
                 // (http://www.unicode.org/versions/Unicode6.2.0/ch03.pdf):
                 // "If the converter encounters an ill-formed UTF-8 code unit sequence which starts with a valid first
                 // byte, but which does not continue with valid successor bytes (see Table 3-7), it must not consume the
@@ -596,13 +580,6 @@ public final class TerminalEmulator {
                 }
                 break;
             case 9: // Horizontal tab (HT, \t) - move to next tab stop, but not past edge of screen
-                // XXX: Should perhaps use color if writing to new cells. Try with
-                //       printf "\033[41m\tXX\033[0m\n"
-                // The OSX Terminal.app colors the spaces from the tab red, but xterm does not.
-                // Note that Terminal.app only colors on new cells, in e.g.
-                //       printf "\033[41m\t\r\033[42m\tXX\033[0m\n"
-                // the first cells are created with a red background, but when tabbing over
-                // them again with a green background they are not overwritten.
                 mCursorCol = nextTabStop(1);
                 break;
             case 10: // Line feed (LF, \n).
@@ -613,24 +590,22 @@ public final class TerminalEmulator {
             case 13: // Carriage return (CR, \r).
                 setCursorCol(mLeftMargin);
                 break;
-            case 14: // Shift Out (Ctrl-N, SO) → Switch to Alternate Character Set. This invokes the G1 character set.
+            case 14: // Shift Out (Ctrl-N, SO) to Switch to Alternate Character Set. This invokes the G1 character set.
                 mUseLineDrawingUsesG0 = false;
                 break;
-            case 15: // Shift In (Ctrl-O, SI) → Switch to Standard Character Set. This invokes the G0 character set.
+            case 15: // Shift In (Ctrl-O, SI) to Switch to Standard Character Set. This invokes the G0 character set.
                 mUseLineDrawingUsesG0 = true;
                 break;
             case 24: // CAN.
             case 26: // SUB.
                 if (mEscapeState != ESC_NONE) {
-                    // FIXME: What is this??
                     mEscapeState = ESC_NONE;
                     emitCodePoint(127);
                 }
                 break;
             case 27: // ESC
-                // Starts an escape sequence unless we're parsing a string
                 if (mEscapeState == ESC_P) {
-                    // XXX: Ignore escape when reading device control sequence, since it may be part of string terminator.
+                    // Ignore ESC inside a DCS sequence since it may begin ST.
                     return;
                 } else if (mEscapeState != ESC_OSC) {
                     startEscapeSequence();
@@ -698,10 +673,8 @@ public final class TerminalEmulator {
                                 // Inclusive, so do not subtract one:
                                 int bottomSource = Math.min(Math.max(getArg(2, mRows, true) + effectiveTopMargin, topSource), mRows);
                                 int rightSource = Math.min(Math.max(getArg(3, mColumns, true) + effectiveLeftMargin, leftSource), mColumns);
-                                // int sourcePage = getArg(4, 1, true);
                                 int destionationTop = Math.min(getArg(5, 1, true) - 1 + effectiveTopMargin, mRows);
                                 int destinationLeft = Math.min(getArg(6, 1, true) - 1 + effectiveLeftMargin, mColumns);
-                                // int destinationPage = getArg(7, 1, true);
                                 int heightToCopy = Math.min(mRows - destionationTop, bottomSource - topSource);
                                 int widthToCopy = Math.min(mColumns - destinationLeft, rightSource - leftSource);
                                 mScreen.blockCopy(leftSource, topSource, widthToCopy, heightToCopy, destinationLeft, destionationTop);
@@ -739,7 +712,6 @@ public final class TerminalEmulator {
                             case 't': // "${CSI}${TOP}${LEFT}${BOTTOM}${RIGHT}${ATTRIBUTES}$t"
                                 // Reverse attributes in rectangular area (DECRARA - http://www.vt100.net/docs/vt510-rm/DECRARA).
                                 boolean reverse = b == 't';
-                                // FIXME: "coordinates of the rectangular area are affected by the setting of origin mode (DECOM)".
                                 int top = Math.min(getArg(0, 1, true) - 1, effectiveBottomMargin) + effectiveTopMargin;
                                 int left = Math.min(getArg(1, 1, true) - 1, effectiveRightMargin) + effectiveLeftMargin;
                                 int bottom = Math.min(getArg(2, mRows, true) + 1, effectiveBottomMargin - 1) + effectiveTopMargin;
@@ -1071,23 +1043,23 @@ public final class TerminalEmulator {
      * Parse unsupported parameter, intermediate and final bytes but ignore them.
      *
      * > For Control Sequence Introducer, ... the ESC [ is followed by
-     * > - any number (including none) of "parameter bytes" in the range 0x30–0x3F (ASCII 0–9:;<=>?),
-     * > - then by any number of "intermediate bytes" in the range 0x20–0x2F (ASCII space and !"#$%&'()*+,-./),
-     * > - then finally by a single "final byte" in the range 0x40–0x7E (ASCII @A–Z[\]^_`a–z{|}~).
+     * > - any number (including none) of "parameter bytes" in the range 0x30-0x3F (ASCII 0-9:;<=>?),
+     * > - then by any number of "intermediate bytes" in the range 0x20-0x2F (ASCII space and !"#$%&'()*+,-./),
+     * > - then finally by a single "final byte" in the range 0x40-0x7E (ASCII @A-Z[\]^_`a-z{|}~).
      *
      * - https://en.wikipedia.org/wiki/ANSI_escape_code#Control_Sequence_Introducer_commands
      * - https://invisible-island.net/xterm/ecma-48-parameter-format.html#section5.4
      */
     private void doCsiUnsupportedParameterOrIntermediateByte(int b) {
         if (mEscapeState == ESC_CSI_UNSUPPORTED_PARAMETER_BYTE && b >= 0x30 && b <= 0x3F) {
-            // Supported `0–9:;>?` or unsupported `<=` parameter byte after an
+            // Supported `0-9:;>?` or unsupported `<=` parameter byte after an
             // initial unsupported parameter byte in `doCsi()`, or a sequential parameter byte.
             continueSequence(ESC_CSI_UNSUPPORTED_PARAMETER_BYTE);
         } else if (b >= 0x20 && b <= 0x2F) {
             // Optional intermediate byte `!"#$%&'()*+,-./` after parameter or intermediate byte.
             continueSequence(ESC_CSI_UNSUPPORTED_INTERMEDIATE_BYTE);
         } else if (b >= 0x40 && b <= 0x7E) {
-            // Final byte `@A–Z[\]^_`a–z{|}~` after parameter or intermediate byte.
+            // Final byte `@A-Z[\]^_`a-z{|}~` after parameter or intermediate byte.
             // Calling `unknownSequence()` would log an error with only a final byte, so ignore it for now.
             finishSequence();
         } else {
@@ -1217,8 +1189,8 @@ public final class TerminalEmulator {
                 if (mClient != null)
                     mClient.onTerminalCursorStateChange(setting);
                 break;
-            case 40: // Allow 80 => 132 Mode, ignore.
-            case 45: // TODO: Reverse wrap-around. Implement???
+            case 40: // Allow 80 -> 132 Mode, ignore.
+            case 45: // Reverse wrap-around (not implemented).
             case 66: // Application keypad (DECNKM).
                 break;
             case 69: // Left and right margin mode (DECLRMM).
@@ -2032,7 +2004,7 @@ public final class TerminalEmulator {
                 setTitle(textParameter);
                 break;
             case 4:
-                // P s = 4 ; c ; spec → Change Color Number c to the color specified by spec. This can be a name or RGB
+                // P s = 4 ; c ; spec to Change Color Number c to the color specified by spec. This can be a name or RGB
                 // specification as per XParseColor. Any number of c name pairs may be given. The color numbers correspond
                 // to the ANSI colors 0-7, their bright versions 8-15, and if supported, the remainder of the 88-color or
                 // 256-color table.
@@ -2111,7 +2083,7 @@ public final class TerminalEmulator {
                 }
                 break;
             case 104:
-                // "104;$c" → Reset Color Number $c. It is reset to the color specified by the corresponding X
+                // "104;$c" to Reset Color Number $c. It is reset to the color specified by the corresponding X
                 // resource. Any number of c parameters may be given. These parameters correspond to the ANSI colors 0-7,
                 // their bright versions 8-15, and if supported, the remainder of the 88-color or 256-color table. If no
                 // parameters are given, the entire table will be reset.
@@ -2228,10 +2200,8 @@ public final class TerminalEmulator {
      * or omitted parameter indicates a default value for the sequence. For most
      * sequences, the default value is 1.
      *
-     * <p>References:
-     * <a href="https://vt100.net/docs/vt510-rm/chapter4.html#S4.3.3">VT510 Video Terminal Programmer Information: Control Sequences</a>
-     * <a href="https://github.com/alacritty/vte/issues/22">alacritty/vte: Implement colon separated CSI parameters</a>
-     * */
+     * <p>Reference: VT510 Video Terminal Programmer Information: Control Sequences.
+     */
     private void parseArg(int b) {
         if (b >= '0' && b <= '9') {
             if (mArgIndex < mArgs.length) {
@@ -2478,11 +2448,6 @@ public final class TerminalEmulator {
 
         int offsetDueToCombiningChar = ((displayWidth <= 0 && mCursorCol > 0 && !mAboutToAutoWrap) ? 1 : 0);
         int column = mCursorCol - offsetDueToCombiningChar;
-
-        // Fix TerminalRow.setChar() ArrayIndexOutOfBoundsException index=-1 exception reported
-        // The offsetDueToCombiningChar would never be 1 if mCursorCol was 0 to get column/index=-1,
-        // so was mCursorCol changed after the offsetDueToCombiningChar conditional by another thread?
-        // TODO: Check if there are thread synchronization issues with mCursorCol and mCursorRow, possibly causing others bugs too.
         if (column < 0) column = 0;
         mScreen.setChar(column, mCursorRow, codePoint, getStyle());
 
@@ -2507,7 +2472,7 @@ public final class TerminalEmulator {
         setCursorPosition(col, mCursorRow);
     }
 
-    /** TODO: Better name, distinguished from {@link #setCursorPosition(int, int)} by not regarding origin mode. */
+    /** Sets cursor row and column directly without applying origin mode. */
     private void setCursorRowCol(int row, int col) {
         mCursorRow = Math.max(0, Math.min(row, mRows - 1));
         mCursorCol = Math.max(0, Math.min(col, mColumns - 1));
@@ -2548,7 +2513,6 @@ public final class TerminalEmulator {
         setDecsetinternalBit(DECSET_BIT_CURSOR_ENABLED, true);
         mSavedDecSetFlags = mSavedStateMain.mSavedDecFlags = mSavedStateAlt.mSavedDecFlags = mCurrentDecSetFlags;
 
-        // XXX: Should we set terminal driver back to IUTF8 with termios?
         mUtf8Index = mUtf8ToFollow = 0;
 
         mColors.reset();

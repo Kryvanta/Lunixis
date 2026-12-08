@@ -1,4 +1,4 @@
-// Koreon. SPDX-License-Identifier: AGPL-3.0-or-later
+// Lunixis. SPDX-License-Identifier: AGPL-3.0-or-later
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {

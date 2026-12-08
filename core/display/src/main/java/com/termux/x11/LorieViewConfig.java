@@ -1,8 +1,8 @@
-// Modified for Koreon integration (GPL-3.0-only), 2026-12-06.
+// Modified for Lunixis integration (GPL-3.0-only), 2026-12-06.
 package com.termux.x11;
 
 /**
- * Runtime display configuration for {@link LorieView} when embedded inside Koreon apps.
+ * Runtime display configuration for {@link LorieView} when embedded inside Lunixis.
  */
 public final class LorieViewConfig {
     public String displayResolutionMode = "scaled";

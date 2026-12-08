@@ -1,14 +1,14 @@
-// Koreon. SPDX-License-Identifier: AGPL-3.0-or-later
+// Lunixis. SPDX-License-Identifier: AGPL-3.0-or-later
 package dev.kryvanta.lunixis
 
-import dev.kryvanta.koreon.runtime.DistroCatalog
-import dev.kryvanta.koreon.runtime.DistroEntry
-import dev.kryvanta.koreon.runtime.PackageManagerType
-import dev.kryvanta.koreon.runtime.ResumableDownloader
-import dev.kryvanta.koreon.runtime.TarGzArchiver
-import dev.kryvanta.koreon.runtime.TarGzExtractor
-import dev.kryvanta.koreon.runtime.deleteTreeNoFollow
-import dev.kryvanta.koreon.runtime.isWithinDirectory
+import dev.kryvanta.lunixis.runtime.DistroCatalog
+import dev.kryvanta.lunixis.runtime.DistroEntry
+import dev.kryvanta.lunixis.runtime.PackageManagerType
+import dev.kryvanta.lunixis.runtime.ResumableDownloader
+import dev.kryvanta.lunixis.runtime.TarGzArchiver
+import dev.kryvanta.lunixis.runtime.TarGzExtractor
+import dev.kryvanta.lunixis.runtime.deleteTreeNoFollow
+import dev.kryvanta.lunixis.runtime.isWithinDirectory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -53,7 +53,7 @@ class DistroRepository(
     private val archiveFile: File
         get() = File(downloadsDir, "${entry.id}.tar.gz")
     private val receiptFile: File
-        get() = File(prootEnv.rootfsDir, ".koreon_installed")
+        get() = File(prootEnv.rootfsDir, ".lunixis_installed")
     private val stagingDir: File
         get() = File(prootEnv.rootfsDir.parentFile ?: prootEnv.filesRoot, ".${prootEnv.rootfsDir.name}.staging")
     private val backupDir: File
@@ -71,7 +71,7 @@ class DistroRepository(
         val rootfsRoot = File(prootEnv.filesRoot, "rootfs")
         for (d in DistroCatalog.ALL) {
             val dir = File(rootfsRoot, d.id)
-            if (File(dir, ".koreon_installed").isFile) {
+            if (File(dir, ".lunixis_installed").isFile) {
                 out.add(d.id)
             }
         }
@@ -96,7 +96,7 @@ class DistroRepository(
         val issues = mutableListOf<String>()
         val root = prootEnv.rootfsDir
         if (!receiptFile.isFile) {
-            issues += "Missing .koreon_installed receipt"
+            issues += "Missing .lunixis_installed receipt"
         }
         val hasShell = hasGuestShell(root, entry.shellPath)
         if (!hasShell) {

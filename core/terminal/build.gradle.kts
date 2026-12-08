@@ -1,4 +1,4 @@
-// Koreon. SPDX-License-Identifier: AGPL-3.0-or-later
+// Lunixis. SPDX-License-Identifier: AGPL-3.0-or-later
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -8,7 +8,7 @@ plugins {
 }
 
 android {
-    namespace = "dev.kryvanta.koreon.terminal"
+    namespace = "dev.kryvanta.lunixis.terminal"
     compileSdk = 35
     ndkVersion = "27.0.12077973"
 

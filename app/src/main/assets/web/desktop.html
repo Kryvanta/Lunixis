@@ -1,0 +1,550 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lunixis Live Desktop (60fps)</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #000000;
+      --surface: #101010;
+      --elevated: #212121;
+      --border: #262626;
+      --accent: #0A84FF;
+      --text: #FFFFFF;
+      --muted: #ABABAB;
+      --success: #30D158;
+      --danger: #FF453A;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, system-ui, sans-serif;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      user-select: none;
+    }
+    #bar {
+      padding: 8px 12px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+      font-size: 12px;
+      z-index: 10;
+    }
+    :fullscreen #bar { display: none; }
+    .brand { font-weight: 700; letter-spacing: 0.2px; }
+    #st {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      color: var(--muted);
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: #181818;
+      border: 1px solid var(--border);
+    }
+    #st.ok { color: var(--success); border-color: rgba(48, 209, 88, 0.35); }
+    #st.err { color: var(--danger); border-color: rgba(255, 69, 58, 0.35); }
+    input {
+      background: #161616;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 4px 8px;
+      width: 210px;
+      font-size: 12px;
+    }
+    button {
+      background: var(--accent);
+      color: var(--text);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 8px;
+      padding: 5px 10px;
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    button.sec { background: var(--elevated); }
+    button:hover { filter: brightness(1.12); }
+    a { text-decoration: none; }
+    #wrap {
+      position: relative;
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      background: #000;
+    }
+    #canvas, #video {
+      display: none;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      touch-action: none;
+      cursor: default;
+      outline: none;
+    }
+    #hint {
+      position: absolute;
+      padding: 12px 18px;
+      border-radius: 10px;
+      background: rgba(16, 16, 16, 0.92);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 13px;
+      display: flex;
+      gap: 10px;
+      align-items: center;
+    }
+  </style>
+</head>
+<body>
+  <div id="bar">
+    <span class="brand">Lunixis Desktop</span>
+    <span id="st">Connecting...</span>
+    <a href="/"><button class="sec" type="button">Hub</button></a>
+    <button class="sec" type="button" onclick="combo([117])">Super</button>
+    <button class="sec" type="button" onclick="combo([113, 57, 48])">Ctrl+Alt+T</button>
+    <button class="sec" type="button" onclick="combo([57, 61])">Alt+Tab</button>
+    <button class="sec" type="button" onclick="combo([57, 134])">Alt+F4</button>
+    <button id="audBtn" class="sec" type="button" onclick="toggleAudio()">Audio: Off</button>
+    <button class="sec" type="button" onclick="fs()">Fullscreen</button>
+    <input id="txt" placeholder="Type / paste UTF-8 text into X11...">
+    <button type="button" onclick="sendText()">Send</button>
+  </div>
+  <div id="wrap">
+    <canvas id="canvas" tabindex="0"></canvas>
+    <video id="video" tabindex="0" muted playsinline autoplay></video>
+    <div id="hint">
+      <span id="hintMsg">Starting headless X11 H.264 stream...</span>
+      <button id="retryBtn" class="sec" type="button" style="display:none" onclick="requestStart()">Retry</button>
+    </div>
+  </div>
+  <script src="/mse.js"></script>
+  <script>
+  (() => {
+    'use strict';
+
+    const FLAG_KEY = 2;
+    const FLAG_AUDIO = 0x80;
+    const st = document.getElementById('st');
+    const hint = document.getElementById('hint');
+    const hintMsg = document.getElementById('hintMsg');
+    const retryBtn = document.getElementById('retryBtn');
+    const audBtn = document.getElementById('audBtn');
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    const video = document.getElementById('video');
+    const txtInput = document.getElementById('txt');
+
+    const forced = new URLSearchParams(location.search).get('mode');
+    const hasWebCodecs = typeof VideoDecoder === 'function' && window.isSecureContext;
+    const hasMse = typeof window.MsePlayer === 'function' && MsePlayer.supported();
+    const mode = (forced === 'mse' && hasMse)
+      ? 'mse'
+      : hasWebCodecs
+        ? 'webcodecs'
+        : (hasMse ? 'mse' : 'unsupported');
+
+    const activeEl = mode === 'mse' ? video : canvas;
+    if (mode !== 'unsupported') {
+      activeEl.style.display = 'block';
+    } else {
+      hintMsg.textContent = 'Browser lacks WebCodecs and MSE H.264 playback.';
+      setStatus('Unsupported', false);
+    }
+
+    let fw = 1280;
+    let fh = 720;
+    let ws = null;
+    let connected = false;
+    let decoder = null;
+    let mse = null;
+    let pendingFrame = null;
+    let frames = 0;
+    let fps = 0;
+    let rttMs = null;
+    let lastMoveMs = 0;
+    let reconnectTimer = null;
+    let audioCtx = null;
+    let audioEnabled = false;
+    let nextAudioTime = 0;
+
+    function updateAudioBtn() {
+      audBtn.textContent = audioEnabled ? 'Audio: On' : 'Audio: Off';
+      audBtn.className = audioEnabled ? '' : 'sec';
+    }
+
+    window.toggleAudio = () => {
+      audioEnabled = !audioEnabled;
+      nextAudioTime = 0;
+      if (audioEnabled) {
+        const AudioCtor = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtor) {
+          audioEnabled = false;
+          updateAudioBtn();
+          return;
+        }
+        if (!audioCtx || audioCtx.state === 'closed') {
+          audioCtx = new AudioCtor({ latencyHint: 'interactive' });
+        }
+        if (audioCtx.state === 'suspended') {
+          audioCtx.resume().catch(() => {});
+        }
+      } else if (audioCtx && audioCtx.state !== 'closed') {
+        audioCtx.close().catch(() => {});
+        audioCtx = null;
+      }
+      updateAudioBtn();
+    };
+
+    function handleAudio(buf) {
+      if (!audioEnabled || !audioCtx || audioCtx.state !== 'running' || buf.byteLength <= 4) return;
+      const view = new DataView(buf);
+      const sampleRate = view.getUint16(1) || 44100;
+      const channels = Math.max(1, Math.min(2, view.getUint8(3)));
+      const pcmBytes = buf.byteLength - 4;
+      const samplesPerCh = Math.floor(pcmBytes / (2 * channels));
+      if (samplesPerCh <= 0) return;
+
+      const audioBuf = audioCtx.createBuffer(channels, samplesPerCh, sampleRate);
+      const outChannels = [];
+      for (let c = 0; c < channels; c++) {
+        outChannels.push(audioBuf.getChannelData(c));
+      }
+      let offset = 4;
+      for (let i = 0; i < samplesPerCh; i++) {
+        for (let c = 0; c < channels; c++) {
+          outChannels[c][i] = view.getInt16(offset, true) / 32768.0;
+          offset += 2;
+        }
+      }
+
+      const now = audioCtx.currentTime;
+      if (nextAudioTime < now || (nextAudioTime - now) > 0.14) {
+        nextAudioTime = now + 0.04;
+      }
+      const src = audioCtx.createBufferSource();
+      src.buffer = audioBuf;
+      src.connect(audioCtx.destination);
+      src.start(nextAudioTime);
+      nextAudioTime += audioBuf.duration;
+    }
+
+    function setStatus(text, ok) {
+      st.textContent = text;
+      st.className = ok ? 'ok' : 'err';
+    }
+
+    function updateHud() {
+      if (!connected) return;
+      const rttPart = rttMs !== null ? ` | ${rttMs}ms` : '';
+      setStatus(`${mode.toUpperCase()} | ${fw}x${fh} | ${fps} fps${rttPart}`, true);
+    }
+
+    setInterval(() => {
+      fps = frames;
+      frames = 0;
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ t: 'ping', ts: Date.now() }));
+      }
+      updateHud();
+    }, 1000);
+
+    function requestKeyFrame() {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ t: 'keyframe' }));
+      }
+    }
+
+    window.requestStart = () => {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ t: 'start', w: 1280, h: 720 }));
+      }
+    };
+
+    function codecFromAnnexB(data) {
+      for (let i = 0; i + 4 < data.length; i++) {
+        if (data[i] === 0 && data[i + 1] === 0 && data[i + 2] === 1) {
+          const nal = i + 3;
+          if ((data[nal] & 0x1f) === 7 && nal + 3 < data.length) {
+            const hex = b => b.toString(16).padStart(2, '0');
+            return `avc1.${hex(data[nal + 1])}${hex(data[nal + 2])}${hex(data[nal + 3])}`;
+          }
+        }
+      }
+      return null;
+    }
+
+    function drawFrame() {
+      const frame = pendingFrame;
+      pendingFrame = null;
+      if (!frame) return;
+      hint.style.display = 'none';
+      if (canvas.width !== frame.displayWidth || canvas.height !== frame.displayHeight) {
+        canvas.width = frame.displayWidth;
+        canvas.height = frame.displayHeight;
+      }
+      ctx.drawImage(frame, 0, 0);
+      frame.close();
+      frames++;
+    }
+
+    function createDecoder(codec) {
+      decoder = new VideoDecoder({
+        output(frame) {
+          if (pendingFrame) {
+            pendingFrame.close();
+          } else {
+            requestAnimationFrame(drawFrame);
+          }
+          pendingFrame = frame;
+        },
+        error() {
+          decoder = null;
+          requestKeyFrame();
+        },
+      });
+      decoder.configure({ codec, optimizeForLatency: true });
+    }
+
+    function handleVideo(buf) {
+      const view = new DataView(buf);
+      const flags = view.getUint8(0);
+      const timestamp = Number(view.getBigInt64(1));
+      const data = new Uint8Array(buf, 9);
+      const key = (flags & FLAG_KEY) !== 0;
+
+      if (mode === 'mse') {
+        if (!mse) {
+          const player = new MsePlayer(video, () => {
+            if (mse !== player) return;
+            player.close();
+            mse = null;
+            requestKeyFrame();
+          });
+          mse = player;
+        }
+        mse.push(data, timestamp, key);
+        return;
+      }
+
+      if (decoder && decoder.state !== 'closed' && decoder.decodeQueueSize > 8) {
+        decoder.close();
+        decoder = null;
+        if (!key) requestKeyFrame();
+      }
+      if (!decoder || decoder.state === 'closed') {
+        if (!key) return;
+        const codec = codecFromAnnexB(data);
+        if (!codec) return;
+        createDecoder(codec);
+      }
+      try {
+        decoder.decode(new EncodedVideoChunk({ type: key ? 'key' : 'delta', timestamp, data }));
+      } catch (_) {
+        try { decoder.close(); } catch (__) {}
+        decoder = null;
+        requestKeyFrame();
+      }
+    }
+
+    function handleText(msg) {
+      if (msg.type === 'hello') {
+        if (msg.width > 0 && msg.height > 0) {
+          fw = msg.width;
+          fh = msg.height;
+        }
+        if (msg.desktop === false) {
+          hint.style.display = 'flex';
+          hintMsg.textContent = 'Start Desktop in Lunixis on your phone first, then click Retry.';
+          retryBtn.style.display = 'inline-block';
+        } else {
+          hintMsg.textContent = 'Waiting for first keyframe...';
+          retryBtn.style.display = 'none';
+        }
+        if (pendingFrame) { pendingFrame.close(); pendingFrame = null; }
+        if (decoder && decoder.state !== 'closed') { decoder.close(); decoder = null; }
+        if (mse) { mse.close(); mse = null; }
+        updateHud();
+      } else if (msg.type === 'pong' && typeof msg.ts === 'number') {
+        rttMs = Math.max(0, Date.now() - msg.ts);
+        updateHud();
+      }
+    }
+
+    if (mode === 'mse' && 'requestVideoFrameCallback' in video) {
+      const onVideoFrame = () => {
+        frames++;
+        hint.style.display = 'none';
+        video.requestVideoFrameCallback(onVideoFrame);
+      };
+      video.requestVideoFrameCallback(onVideoFrame);
+    }
+
+    function connect() {
+      if (mode === 'unsupported') return;
+      connected = false;
+      const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+      ws = new WebSocket(`${proto}://${location.host}/ws`);
+      ws.binaryType = 'arraybuffer';
+      ws.onopen = () => {
+        connected = true;
+        setStatus(`${mode.toUpperCase()} | Connected`, true);
+      };
+      ws.onmessage = e => {
+        if (typeof e.data === 'string') {
+          handleText(JSON.parse(e.data));
+        } else if ((new DataView(e.data).getUint8(0) & FLAG_AUDIO) !== 0) {
+          handleAudio(e.data);
+        } else {
+          handleVideo(e.data);
+        }
+      };
+      ws.onclose = () => {
+        connected = false;
+        if (decoder && decoder.state !== 'closed') decoder.close();
+        decoder = null;
+        if (mse) { mse.close(); mse = null; }
+        setStatus('Reconnecting...', false);
+        clearTimeout(reconnectTimer);
+        reconnectTimer = setTimeout(connect, 1000);
+      };
+    }
+
+    function sendMsg(obj) {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify(obj));
+      }
+    }
+
+    function toX11XY(e) {
+      const r = activeEl.getBoundingClientRect();
+      const srcW = (mode === 'webcodecs' && canvas.width > 0) ? canvas.width
+        : (mode === 'mse' && video.videoWidth > 0) ? video.videoWidth
+        : fw;
+      const srcH = (mode === 'webcodecs' && canvas.height > 0) ? canvas.height
+        : (mode === 'mse' && video.videoHeight > 0) ? video.videoHeight
+        : fh;
+      const scale = Math.min(r.width / Math.max(1, srcW), r.height / Math.max(1, srcH));
+      const dispW = srcW * scale;
+      const dispH = srcH * scale;
+      const offX = r.left + (r.width - dispW) * 0.5;
+      const offY = r.top + (r.height - dispH) * 0.5;
+      const nx = Math.max(0, Math.min(1, (e.clientX - offX) / Math.max(1, dispW)));
+      const ny = Math.max(0, Math.min(1, (e.clientY - offY) / Math.max(1, dispH)));
+      return [
+        Math.max(0, Math.min(fw - 1, Math.round(nx * fw))),
+        Math.max(0, Math.min(fh - 1, Math.round(ny * fh))),
+      ];
+    }
+
+    function mouseButton(jsBtn) {
+      if (jsBtn === 0) return 1;
+      if (jsBtn === 1) return 2;
+      if (jsBtn === 2) return 3;
+      return 0;
+    }
+
+    activeEl.addEventListener('mousemove', e => {
+      const now = performance.now();
+      if (now - lastMoveMs < 8) return;
+      lastMoveMs = now;
+      const [x, y] = toX11XY(e);
+      sendMsg({ t: 'mouse', x, y, btn: 0, down: false });
+    });
+    activeEl.addEventListener('mousedown', e => {
+      e.preventDefault();
+      activeEl.focus();
+      const [x, y] = toX11XY(e);
+      sendMsg({ t: 'mouse', x, y, btn: mouseButton(e.button), down: true });
+    });
+    activeEl.addEventListener('mouseup', e => {
+      e.preventDefault();
+      const [x, y] = toX11XY(e);
+      sendMsg({ t: 'mouse', x, y, btn: mouseButton(e.button), down: false });
+    });
+    activeEl.addEventListener('contextmenu', e => e.preventDefault());
+    activeEl.addEventListener('wheel', e => {
+      e.preventDefault();
+      const dx = Math.max(-120, Math.min(120, e.deltaX));
+      const dy = Math.max(-120, Math.min(120, e.deltaY));
+      sendMsg({ t: 'wheel', dx, dy });
+    }, { passive: false });
+
+    // Standard Android KeyEvent.KEYCODE_* constants consumed by LorieView.sendKeyEvent.
+    const CODE_TO_KEYCODE = {
+      Backquote: 68, Minus: 69, Equal: 70, Backspace: 67, Tab: 61,
+      BracketLeft: 71, BracketRight: 72, Backslash: 73, CapsLock: 115,
+      Semicolon: 74, Quote: 75, Enter: 66, Comma: 55, Period: 56, Slash: 76,
+      Space: 62, Escape: 111, Insert: 124, Delete: 112, Home: 122, End: 123,
+      PageUp: 92, PageDown: 93, ArrowUp: 19, ArrowDown: 20, ArrowLeft: 21, ArrowRight: 22,
+      ShiftLeft: 59, ShiftRight: 60, ControlLeft: 113, ControlRight: 114,
+      AltLeft: 57, AltRight: 58, MetaLeft: 117, MetaRight: 118,
+      Numpad0: 144, Numpad1: 145, Numpad2: 146, Numpad3: 147, Numpad4: 148,
+      Numpad5: 149, Numpad6: 150, Numpad7: 151, Numpad8: 152, Numpad9: 153,
+      NumpadDivide: 154, NumpadMultiply: 155, NumpadSubtract: 156, NumpadAdd: 157,
+      NumpadDecimal: 158, NumpadEnter: 160,
+    };
+    for (let i = 0; i < 26; i++) {
+      CODE_TO_KEYCODE['Key' + String.fromCharCode(65 + i)] = 29 + i;
+    }
+    for (let i = 0; i < 10; i++) {
+      CODE_TO_KEYCODE['Digit' + i] = 7 + i;
+    }
+    for (let i = 1; i <= 12; i++) {
+      CODE_TO_KEYCODE['F' + i] = 130 + i;
+    }
+
+    window.addEventListener('keydown', e => {
+      if (document.activeElement === txtInput) return;
+      if (!e.ctrlKey && !e.altKey && !e.metaKey && e.key && e.key.length === 1 && e.key.charCodeAt(0) > 127) {
+        e.preventDefault();
+        sendMsg({ t: 'text', text: e.key });
+        return;
+      }
+      const kc = CODE_TO_KEYCODE[e.code] || 0;
+      if (kc) {
+        e.preventDefault();
+        sendMsg({ t: 'key', sc: 0, kc, down: true });
+      }
+    });
+
+    window.addEventListener('keyup', e => {
+      if (document.activeElement === txtInput) return;
+      const kc = CODE_TO_KEYCODE[e.code] || 0;
+      if (kc) {
+        e.preventDefault();
+        sendMsg({ t: 'key', sc: 0, kc, down: false });
+      }
+    });
+
+    window.combo = kcList => {
+      for (const kc of kcList) sendMsg({ t: 'key', sc: 0, kc, down: true });
+      for (const kc of kcList.slice().reverse()) sendMsg({ t: 'key', sc: 0, kc, down: false });
+    };
+    window.fs = () => {
+      if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
+      else document.exitFullscreen().catch(() => {});
+    };
+    window.sendText = () => {
+      const v = txtInput.value;
+      if (v) {
+        sendMsg({ t: 'text', text: v });
+        txtInput.value = '';
+      }
+    };
+
+    connect();
+  })();
+  </script>
+</body>
+</html>

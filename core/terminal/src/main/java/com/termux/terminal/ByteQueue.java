@@ -83,12 +83,7 @@ final class ByteQueue {
                     int tail = mHead + mStoredBytes;
                     int oneRun;
                     if (tail >= bufferLength) {
-                        // Buffer: [.............]
-                        // ________________H_______T
-                        // =>
-                        // Buffer: [.............]
-                        // ___________T____H
-                        // onRun= _____----_
+                        // Ring buffer wrapped past end; first contiguous run stops at mHead.
                         tail = tail - bufferLength;
                         oneRun = mHead - tail;
                     } else {

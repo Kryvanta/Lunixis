@@ -1,4 +1,4 @@
-// Koreon. SPDX-License-Identifier: AGPL-3.0-or-later
+// Lunixis. SPDX-License-Identifier: AGPL-3.0-or-later
 package dev.kryvanta.lunixis
 
 import android.content.ClipboardManager
@@ -45,9 +45,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.termux.terminal.TerminalSession
 import com.termux.view.TerminalView
-import dev.kryvanta.koreon.terminal.ExtraKeysBar
-import dev.kryvanta.koreon.terminal.KoreonTerminalClient
-import dev.kryvanta.koreon.terminal.TerminalExtraKeysState
+import dev.kryvanta.lunixis.terminal.ExtraKeysBar
+import dev.kryvanta.lunixis.terminal.LunixisTerminalClient
+import dev.kryvanta.lunixis.terminal.TerminalExtraKeysState
 
 private val TERMINAL_SNIPPETS = listOf(
     "apt update" to "apt-get update && apt-get upgrade -y\n",
@@ -64,7 +64,7 @@ fun TerminalScreen(
     tabs: List<TerminalTab>,
     activeTabId: Int?,
     session: TerminalSession?,
-    terminalClient: KoreonTerminalClient,
+    terminalClient: LunixisTerminalClient,
     onTerminalViewChanged: (TerminalView?) -> Unit,
     extraKeysState: TerminalExtraKeysState,
     onToggleCtrl: () -> Unit,

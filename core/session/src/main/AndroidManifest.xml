@@ -6,7 +6,7 @@
 
     <application>
         <service
-            android:name="dev.kryvanta.koreon.session.KoreonSessionService"
+            android:name="dev.kryvanta.lunixis.session.LunixisSessionService"
             android:exported="false"
             android:foregroundServiceType="specialUse">
             <property

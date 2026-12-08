@@ -1,4 +1,4 @@
-// Koreon. SPDX-License-Identifier: AGPL-3.0-or-later
+// Lunixis. SPDX-License-Identifier: AGPL-3.0-or-later
 package dev.kryvanta.lunixis
 
 import androidx.compose.foundation.BorderStroke
@@ -52,6 +52,8 @@ object UefiColors {
     val BorderMedium = Color(0x2EFFFFFF)
     val Divider = Color(0xFF202020)
     val Accent = Color(0xFF0A84FF)
+    val OnAccent = Color(0xFFFFFFFF)
+    val AccentBright = Color(0xFF409CFF)
     val PrimaryBtn = Color(0xFF0A84FF)
     val TextPrimary = Color(0xFFFFFFFF)
     val TextMuted = Color(0xFFABABAB)
@@ -288,7 +290,7 @@ fun <T> UefiSegmentedControl(
             ) {
                 Text(
                     text = label,
-                    color = if (active) Color.White else UefiColors.TextMuted,
+                    color = if (active) UefiColors.OnAccent else UefiColors.TextMuted,
                     fontSize = 12.sp,
                     style = TextStyle(fontFeatureSettings = "tnum"),
                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
@@ -356,8 +358,8 @@ fun UefiToggle(
         checked = checked,
         onCheckedChange = onCheckedChange,
         colors = SwitchDefaults.colors(
-            checkedThumbColor = Color.White,
-            checkedTrackColor = UefiColors.Accent,
+            checkedThumbColor = UefiColors.OnAccent,
+            checkedTrackColor = UefiColors.Success,
             uncheckedThumbColor = UefiColors.TextMuted,
             uncheckedTrackColor = UefiColors.SurfaceInteractive,
             uncheckedBorderColor = UefiColors.Border,
@@ -404,14 +406,14 @@ fun UefiPrimaryButton(
         ) {
             Text(
                 text = text,
-                color = Color.White,
+                color = UefiColors.OnAccent,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 15.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             if (trailingPlayIcon) {
-                PlayArrowIcon(tint = Color.White, size = 12.dp)
+                PlayArrowIcon(tint = UefiColors.OnAccent, size = 12.dp)
             }
         }
     }

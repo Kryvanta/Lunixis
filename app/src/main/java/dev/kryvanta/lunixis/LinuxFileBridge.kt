@@ -1,11 +1,11 @@
-// Koreon. SPDX-License-Identifier: AGPL-3.0-or-later
+// Lunixis. SPDX-License-Identifier: AGPL-3.0-or-later
 package dev.kryvanta.lunixis
 
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
-import dev.kryvanta.koreon.runtime.deleteTreeNoFollow
-import dev.kryvanta.koreon.runtime.isWithinDirectory
+import dev.kryvanta.lunixis.runtime.deleteTreeNoFollow
+import dev.kryvanta.lunixis.runtime.isWithinDirectory
 import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID

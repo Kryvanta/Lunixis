@@ -1,7 +1,13 @@
-// Koreon. SPDX-License-Identifier: AGPL-3.0-or-later
+// Lunixis. SPDX-License-Identifier: AGPL-3.0-or-later
 package dev.kryvanta.lunixis
 
 import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
+import android.graphics.Canvas as AndroidCanvas
+import android.graphics.Paint
+import android.graphics.Shader
 import android.view.MotionEvent
 import android.view.View
 import androidx.compose.foundation.Canvas
@@ -55,16 +61,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.termux.x11.LorieView
-import dev.kryvanta.koreon.display.ExternalDisplayDetector
-import dev.kryvanta.koreon.display.ExternalDisplayInfo
-import dev.kryvanta.koreon.display.LunixisExternalPresentation
-import dev.kryvanta.koreon.display.X11SessionController
-import dev.kryvanta.koreon.display.X11State
-import dev.kryvanta.koreon.input.DesktopKeyboardBar
-import dev.kryvanta.koreon.input.LorieInputSink
-import dev.kryvanta.koreon.input.PointerMode
-import dev.kryvanta.koreon.input.TouchpadInputHandler
-import dev.kryvanta.koreon.input.X11InputSink
+import dev.kryvanta.lunixis.display.ExternalDisplayDetector
+import dev.kryvanta.lunixis.display.ExternalDisplayInfo
+import dev.kryvanta.lunixis.display.LunixisExternalPresentation
+import dev.kryvanta.lunixis.display.X11SessionController
+import dev.kryvanta.lunixis.display.X11State
+import dev.kryvanta.lunixis.input.DesktopKeyboardBar
+import dev.kryvanta.lunixis.input.LorieInputSink
+import dev.kryvanta.lunixis.input.PointerMode
+import dev.kryvanta.lunixis.input.TouchpadInputHandler
+import dev.kryvanta.lunixis.input.X11InputSink
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -79,6 +85,8 @@ fun DesktopScreen(
     settings: LunixisSettings,
     statusMessage: String?,
     isAudioMuted: Boolean = false,
+    webStreamActive: Boolean = false,
+    onStopWebStream: () -> Unit = {},
     onTogglePointerMode: () -> Unit,
     onToggleMute: () -> Unit = {},
     onToggleStatsOverlay: () -> Unit = {},
@@ -123,8 +131,8 @@ fun DesktopScreen(
         }
     }
 
-    LaunchedEffect(ext?.displayId, x11State) {
-        if (ext == null || x11State !is X11State.Running) {
+    LaunchedEffect(ext?.displayId, x11State, webStreamActive) {
+        if (webStreamActive || ext == null || x11State !is X11State.Running) {
             x11Controller.detachView(externalLorieView)
             presentationRef?.dismiss()
             presentationRef = null
@@ -195,6 +203,7 @@ fun DesktopScreen(
     }
 
     LaunchedEffect(activeExternal, internalLorieView, externalLorieView) {
+        internalLorieView?.freezeDimensions(activeExternal)
         internalLorieView?.setKeyForwardTarget(if (activeExternal) externalLorieView else null)
     }
 
@@ -206,12 +215,20 @@ fun DesktopScreen(
             sensitivity = settings.touchpadSensitivity,
         )
     }
-    LaunchedEffect(settings, internalLorieView) {
-        internalLorieView?.applyConfig(settings.toLorieViewConfig())
+    LaunchedEffect(settings, internalLorieView, activeExternal) {
+        if (!activeExternal) {
+            internalLorieView?.applyConfig(settings.toLorieViewConfig())
+        }
     }
-    LaunchedEffect(x11State, targetLorieView, activeExternal) {
+    LaunchedEffect(settings, presentationRef) {
+        presentationRef?.applyBaseConfig(settings.toLorieViewConfig())
+    }
+    LaunchedEffect(x11State, targetLorieView, activeExternal, webStreamActive) {
         val view = targetLorieView
-        if (x11State !is X11State.Running || view == null) {
+        if (webStreamActive || x11State !is X11State.Running || view == null) {
+            if (view != null && !webStreamActive) {
+                x11Controller.detachView(view)
+            }
             attached = false
             cursorViewPos = null
         } else {
@@ -257,7 +274,11 @@ fun DesktopScreen(
                 .fillMaxWidth(),
         ) {
             AndroidView(
-                modifier = Modifier.fillMaxSize(),
+                modifier = if (activeExternal && externalLorieView != null) {
+                    Modifier.size(1.dp)
+                } else {
+                    Modifier.fillMaxSize()
+                },
                 factory = { ctx ->
                     LorieView(ctx).apply {
                         applyConfig(settings.toLorieViewConfig())
@@ -315,6 +336,7 @@ fun DesktopScreen(
                     if (internalLorieView !== view) {
                         internalLorieView = view
                     }
+                    view.freezeDimensions(activeExternal)
                 },
             )
 
@@ -373,8 +395,8 @@ fun DesktopScreen(
                 )
             }
 
-            // Draw crisp arrow cursor synced with Xlorie's real cursor position when displaying locally.
-            if (!activeExternal && x11State is X11State.Running && cursorViewPos != null) {
+            // Draw crisp arrow cursor synced with the X11 server cursor position when displaying locally.
+            if (!webStreamActive && !activeExternal && x11State is X11State.Running && cursorViewPos != null) {
                 val (cx, cy) = cursorViewPos!!
                 val arrowPath = remember { Path() }
                 Canvas(modifier = Modifier.fillMaxSize()) {
@@ -416,6 +438,44 @@ fun DesktopScreen(
                         .border(1.dp, UefiColors.Border, RoundedCornerShape(6.dp))
                         .padding(horizontal = 8.dp, vertical = 4.dp),
                 )
+            }
+
+            if (webStreamActive && x11State is X11State.Running) {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .clip(RoundedCornerShape(DeskRadius.Card))
+                        .background(UefiColors.Surface.copy(alpha = 0.96f))
+                        .border(1.dp, UefiColors.Border, RoundedCornerShape(DeskRadius.Card))
+                        .padding(horizontal = 24.dp, vertical = 20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text = stringResource(R.string.web_stream_active_title),
+                        color = UefiColors.TextPrimary,
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        text = stringResource(R.string.web_stream_active_desc),
+                        color = UefiColors.TextMuted,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .padding(top = 16.dp)
+                            .clip(RoundedCornerShape(DeskRadius.Control))
+                            .background(UefiColors.Accent)
+                            .clickable(onClick = onStopWebStream)
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.btn_use_phone_screen),
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+                }
             }
 
             if (x11State !is X11State.Running || statusMessage != null) {
@@ -599,14 +659,13 @@ private fun ExternalTrackpadPanel(
     onHardwareMouseInput: (View, MotionEvent) -> Boolean,
     onMouseButton: (button: Int, down: Boolean) -> Unit,
 ) {
-    var activeTouchPoints by remember { mutableStateOf<List<Pair<Float, Float>>>(emptyList()) }
     val currentOnTouchInput by rememberUpdatedState(onTouchInput)
     val currentOnHardwareMouseInput by rememberUpdatedState(onHardwareMouseInput)
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF08090C))
+            .background(UefiColors.Bg)
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -679,60 +738,20 @@ private fun ExternalTrackpadPanel(
                 .weight(1f)
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(16.dp))
-                .background(Color(0xFF111318))
+                .background(UefiColors.Surface)
                 .border(1.dp, UefiColors.BorderMedium, RoundedCornerShape(16.dp)),
         ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val step = 28.dp.toPx()
-                val dotRadius = 1.2.dp.toPx()
-                val gridColor = Color(0x16FFFFFF)
-                var x = step
-                while (x < size.width) {
-                    var y = step
-                    while (y < size.height) {
-                        drawCircle(color = gridColor, radius = dotRadius, center = Offset(x, y))
-                        y += step
-                    }
-                    x += step
-                }
-                for ((tx, ty) in activeTouchPoints) {
-                    drawCircle(
-                        color = Color(0x2E0A84FF),
-                        radius = 28.dp.toPx(),
-                        center = Offset(tx, ty),
-                    )
-                    drawCircle(
-                        color = Color(0x880A84FF),
-                        radius = 28.dp.toPx(),
-                        center = Offset(tx, ty),
-                        style = Stroke(width = 1.5.dp.toPx()),
-                    )
-                }
-            }
-
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
                 factory = { ctx ->
-                    View(ctx).apply {
-                        setOnTouchListener { v, event ->
-                            activeTouchPoints = when (event.actionMasked) {
-                                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> emptyList()
-                                MotionEvent.ACTION_POINTER_UP -> {
-                                    val upIdx = event.actionIndex
-                                    buildList(event.pointerCount) {
-                                        for (i in 0 until event.pointerCount) {
-                                            if (i != upIdx) add(event.getX(i) to event.getY(i))
-                                        }
-                                    }
-                                }
-                                else -> List(event.pointerCount) { i -> event.getX(i) to event.getY(i) }
-                            }
-                            currentOnTouchInput(v, event)
-                        }
-                        setOnGenericMotionListener { v, event ->
-                            currentOnHardwareMouseInput(v, event)
-                        }
+                    ExternalTrackpadView(ctx).apply {
+                        onTouch = { v, event -> currentOnTouchInput(v, event) }
+                        onHardwareMouse = { v, event -> currentOnHardwareMouseInput(v, event) }
                     }
+                },
+                update = { view ->
+                    view.onTouch = { v, event -> currentOnTouchInput(v, event) }
+                    view.onHardwareMouse = { v, event -> currentOnHardwareMouseInput(v, event) }
                 },
             )
 
@@ -822,5 +841,92 @@ private fun TrackpadMouseButton(
             fontWeight = FontWeight.Medium,
             maxLines = 1,
         )
+    }
+}
+
+private class ExternalTrackpadView(context: Context) : View(context) {
+
+    var onTouch: ((View, MotionEvent) -> Boolean)? = null
+    var onHardwareMouse: ((View, MotionEvent) -> Boolean)? = null
+
+    private val density = resources.displayMetrics.density
+    private val ringRadiusPx = 28f * density
+    private val touchPoints = FloatArray(MAX_POINTS * 2)
+    private var touchPointCount = 0
+
+    private val gridPaint: Paint
+    private val tileBitmap: Bitmap
+    private val touchFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0x2E0A84FF
+        style = Paint.Style.FILL
+    }
+    private val touchStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0x880A84FF.toInt()
+        style = Paint.Style.STROKE
+        strokeWidth = 1.5f * density
+    }
+
+    init {
+        val stepPx = (28f * density).toInt().coerceAtLeast(8)
+        val dotRadiusPx = 1.2f * density
+        tileBitmap = Bitmap.createBitmap(stepPx, stepPx, Bitmap.Config.ARGB_8888)
+        val tileCanvas = AndroidCanvas(tileBitmap)
+        val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0x16FFFFFF
+            style = Paint.Style.FILL
+        }
+        tileCanvas.drawCircle(stepPx * 0.5f, stepPx * 0.5f, dotRadiusPx, dotPaint)
+        gridPaint = Paint().apply {
+            shader = BitmapShader(tileBitmap, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
+        }
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        val masked = event.actionMasked
+        if (masked == MotionEvent.ACTION_UP || masked == MotionEvent.ACTION_CANCEL) {
+            if (touchPointCount != 0) {
+                touchPointCount = 0
+                invalidate()
+            }
+        } else {
+            val upIdx = if (masked == MotionEvent.ACTION_POINTER_UP) event.actionIndex else -1
+            var out = 0
+            val count = event.pointerCount
+            for (i in 0 until count) {
+                if (i == upIdx || out >= MAX_POINTS) continue
+                touchPoints[out * 2] = event.getX(i)
+                touchPoints[out * 2 + 1] = event.getY(i)
+                out++
+            }
+            touchPointCount = out
+            invalidate()
+        }
+        return onTouch?.invoke(this, event) ?: false
+    }
+
+    override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+        return onHardwareMouse?.invoke(this, event) ?: super.onGenericMotionEvent(event)
+    }
+
+    override fun onDraw(canvas: AndroidCanvas) {
+        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), gridPaint)
+        for (i in 0 until touchPointCount) {
+            val tx = touchPoints[i * 2]
+            val ty = touchPoints[i * 2 + 1]
+            canvas.drawCircle(tx, ty, ringRadiusPx, touchFillPaint)
+            canvas.drawCircle(tx, ty, ringRadiusPx, touchStrokePaint)
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        gridPaint.shader = null
+        if (!tileBitmap.isRecycled) {
+            tileBitmap.recycle()
+        }
+    }
+
+    private companion object {
+        const val MAX_POINTS = 10
     }
 }

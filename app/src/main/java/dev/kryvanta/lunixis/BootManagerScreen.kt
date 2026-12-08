@@ -1,4 +1,4 @@
-// Koreon. SPDX-License-Identifier: AGPL-3.0-or-later
+// Lunixis. SPDX-License-Identifier: AGPL-3.0-or-later
 package dev.kryvanta.lunixis
 
 import androidx.compose.foundation.BorderStroke
@@ -42,10 +42,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.kryvanta.koreon.display.X11State
-import dev.kryvanta.koreon.input.PointerMode
-import dev.kryvanta.koreon.runtime.DistroCatalog
-import dev.kryvanta.koreon.session.shizuku.PrivilegeTier
+import dev.kryvanta.lunixis.display.X11State
+import dev.kryvanta.lunixis.input.PointerMode
+import dev.kryvanta.lunixis.runtime.DistroCatalog
+import dev.kryvanta.lunixis.session.shizuku.PrivilegeTier
 import kotlinx.coroutines.delay
 
 @Composable
@@ -63,6 +63,7 @@ fun BootManagerScreen(
     onSelectTarget: (BootTarget) -> Unit,
     onBootTarget: (BootTarget) -> Unit,
     onQuickSelectDistro: (String) -> Unit = {},
+    @Suppress("UNUSED_PARAMETER")
     onQuickSelectDesktopEnv: (DesktopEnvironment) -> Unit = {},
     onOpenSetup: () -> Unit,
     onReturnDesktop: () -> Unit,
@@ -130,6 +131,8 @@ fun BootManagerScreen(
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                LunixisUpdateBanner()
+
                 if (!lastMessage.isNullOrBlank()) {
                     Surface(
                         color = UefiColors.SurfaceSelected,
@@ -174,7 +177,7 @@ fun BootManagerScreen(
                                         fontSize = 14.sp,
                                     )
                                     Text(
-                                        text = "Xlorie :0",
+                                        text = "X11 :0",
                                         color = UefiColors.TextMuted,
                                         fontFamily = FontFamily.Monospace,
                                         fontSize = 11.sp,
@@ -205,18 +208,23 @@ fun BootManagerScreen(
                         val privLabel = privilegeTier.displayLabel(includeUid = true)
                         val freeLabel = if (freeStorageBytes > 0L) DeviceProbe.formatBytes(freeStorageBytes) else "-"
                         Text(
-                            text = "$privLabel | Free Storage $freeLabel | RAM ${DeviceProbe.formatBytes(hardwareInfo.totalRamBytes)}",
+                            text = "$privLabel | DE ${activeDe.label} | Free Storage $freeLabel | RAM ${DeviceProbe.formatBytes(hardwareInfo.totalRamBytes)}",
                             color = UefiColors.TextMuted,
                             fontFamily = FontFamily.Monospace,
                             fontSize = 11.sp,
                         )
+                        val visibleDistros = remember(settings.selectedDistroId, installedDistroIds) {
+                            DistroCatalog.ALL.filter {
+                                !it.isLegacy || it.id == settings.selectedDistroId || it.id in installedDistroIds
+                            }
+                        }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            for (distro in DistroCatalog.ALL) {
+                            for (distro in visibleDistros) {
                                 val selected = settings.selectedDistroId == distro.id
                                 val isReadyDistro = distro.id in installedDistroIds
                                 val label = "${distro.displayName.substringBefore(" LTS").substringBefore(" (")} ${if (isReadyDistro) "*" else ""}".trim()
@@ -233,39 +241,6 @@ fun BootManagerScreen(
                                     Text(
                                         text = label,
                                         color = if (selected) Color.White else UefiColors.TextPrimary,
-                                        fontSize = 11.sp,
-                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                    )
-                                }
-                            }
-                        }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            for (de in DesktopEnvironment.entries) {
-                                val selected = settings.desktopEnvironment == de
-                                val installed = readyState?.isDesktopReady(de) == true
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(DeskRadius.Small))
-                                        .background(if (selected) UefiColors.SurfaceSelected else UefiColors.SurfaceInteractive)
-                                        .border(
-                                            1.dp,
-                                            if (selected) UefiColors.Accent else UefiColors.Border,
-                                            RoundedCornerShape(DeskRadius.Small),
-                                        )
-                                        .clickable {
-                                            autoBootCancelled = true
-                                            onQuickSelectDesktopEnv(de)
-                                        }
-                                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                                ) {
-                                    Text(
-                                        text = if (installed) "${de.label} *" else de.label,
-                                        color = if (selected) UefiColors.Accent else UefiColors.TextMuted,
                                         fontSize = 11.sp,
                                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                                     )

@@ -16,7 +16,7 @@ import androidx.annotation.Nullable;
 
 import com.termux.terminal.TerminalBuffer;
 import com.termux.terminal.WcWidth;
-import dev.kryvanta.koreon.terminal.R;
+import dev.kryvanta.lunixis.terminal.R;
 import com.termux.view.TerminalView;
 
 public class TextSelectionCursorController implements CursorController {

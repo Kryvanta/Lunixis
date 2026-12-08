@@ -2,7 +2,7 @@ package com.termux.x11;
 
 import android.view.Surface;
 
-// This interface is used between main UI process and isolated :x11 XlorieServerService.
+// This interface is used between main UI process and isolated :x11 LunixisX11Service.
 interface ICmdEntryInterface {
     ParcelFileDescriptor getXConnection();
     ParcelFileDescriptor getLogcatOutput();
