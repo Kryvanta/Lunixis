@@ -1,8 +1,6 @@
 // Lunixis. SPDX-License-Identifier: AGPL-3.0-or-later
 package dev.kryvanta.lunixis.ui
 
-import dev.kryvanta.lunixis.*
-
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -72,7 +70,6 @@ object SuiteColors {
 object SuiteRadius {
     val Small = 8.dp
     val Control = 10.dp
-    val Section = 14.dp
     val Card = 16.dp
 }
 
@@ -103,73 +100,6 @@ fun SuiteDivider(modifier: Modifier = Modifier) {
             .height(1.dp)
             .background(SuiteColors.Divider),
     )
-}
-
-@Composable
-fun SuiteTopBar(
-    title: String,
-    badge: String? = null,
-    rightText: String? = null,
-    trailingAction: (@Composable () -> Unit)? = null,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(SuiteColors.Bg)
-            .padding(horizontal = 18.dp, vertical = 14.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.weight(1f),
-        ) {
-            SuiteBrandIcon(size = 22.dp)
-            Spacer(modifier = Modifier.width(12.dp))
-            Text(
-                text = title,
-                color = SuiteColors.TextPrimary,
-                fontWeight = FontWeight.Bold,
-                fontSize = 20.sp,
-                letterSpacing = (-0.3).sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (!rightText.isNullOrBlank()) {
-                Text(
-                    text = rightText,
-                    color = SuiteColors.TextMuted,
-                    fontFamily = FontFamily.Monospace,
-                    style = TextStyle(fontFeatureSettings = "tnum"),
-                    fontSize = 11.sp,
-                )
-            }
-            if (!badge.isNullOrBlank()) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(SuiteColors.Surface)
-                        .border(1.dp, SuiteColors.Border, RoundedCornerShape(999.dp))
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                ) {
-                    Text(
-                        text = badge,
-                        color = SuiteColors.TextMuted,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
-                    )
-                }
-            }
-            if (trailingAction != null) {
-                trailingAction()
-            }
-        }
-    }
 }
 
 @Composable
@@ -375,22 +305,6 @@ fun SuiteToggle(
             uncheckedTrackColor = SuiteColors.SurfaceInteractive,
             uncheckedBorderColor = SuiteColors.Border,
         ),
-    )
-}
-
-@Composable
-fun SuiteFooterBar(
-    modifier: Modifier = Modifier,
-    content: @Composable RowScope.() -> Unit,
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .background(SuiteColors.Bg)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        content = content,
     )
 }
 

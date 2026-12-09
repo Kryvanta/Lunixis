@@ -46,7 +46,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 enum class LunixisScreen {
     MACHINES,
-    CONFIG,
     BOOT_PROGRESS,
     TERMINAL,
     DESKTOP,
@@ -509,16 +508,6 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
         }
         storageScanJob = job
         job.start()
-    }
-
-    fun openConfig() {
-        refreshSystemInfo(scanStorage = false)
-        refreshShizukuAndPhantom()
-        _activeScreen.value = LunixisScreen.CONFIG
-    }
-
-    fun closeConfig() {
-        _activeScreen.value = LunixisScreen.MACHINES
     }
 
     fun quickSelectDistro(distroId: String) {

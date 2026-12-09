@@ -1,8 +1,6 @@
 // Lunixis. SPDX-License-Identifier: AGPL-3.0-or-later
 package dev.kryvanta.lunixis.ui
 
-import dev.kryvanta.lunixis.*
-
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable

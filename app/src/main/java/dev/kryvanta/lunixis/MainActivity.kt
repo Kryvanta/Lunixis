@@ -98,11 +98,9 @@ class MainActivity : ComponentActivity() {
                 }
 
                 when (activeScreen) {
-                    LunixisScreen.MACHINES,
-                    LunixisScreen.CONFIG -> SuiteHubRoute(
+                    LunixisScreen.MACHINES -> SuiteHubRoute(
                         activity = this@MainActivity,
                         viewModel = viewModel,
-                        activeScreen = activeScreen,
                         terminalClient = terminalClient,
                     )
                     LunixisScreen.BOOT_PROGRESS -> BootProgressRoute(
@@ -171,24 +169,11 @@ class MainActivity : ComponentActivity() {
 private fun SuiteHubRoute(
     activity: MainActivity,
     viewModel: LunixisViewModel,
-    activeScreen: LunixisScreen,
     terminalClient: LunixisTerminalClient,
 ) {
-    var activeTab by rememberSaveable {
-        mutableStateOf(
-            if (activeScreen == LunixisScreen.CONFIG) SuiteHubTab.CONFIG else SuiteHubTab.MACHINES,
-        )
-    }
-    LaunchedEffect(activeScreen) {
-        if (activeScreen == LunixisScreen.CONFIG) {
-            activeTab = SuiteHubTab.CONFIG
-        }
-    }
+    var activeTab by rememberSaveable { mutableStateOf(SuiteHubTab.MACHINES) }
     BackHandler(enabled = activeTab != SuiteHubTab.MACHINES) {
         activeTab = SuiteHubTab.MACHINES
-        if (activeScreen == LunixisScreen.CONFIG) {
-            viewModel.closeConfig()
-        }
     }
 
     val selectedTarget by viewModel.selectedTarget.collectAsState()
@@ -387,8 +372,6 @@ private fun SuiteHubRoute(
                 if (tab == SuiteHubTab.CONFIG) {
                     viewModel.refreshSystemInfo(scanStorage = false)
                     viewModel.refreshShizukuAndPhantom()
-                } else if (activeScreen == LunixisScreen.CONFIG) {
-                    viewModel.closeConfig()
                 }
             },
             modifier = Modifier

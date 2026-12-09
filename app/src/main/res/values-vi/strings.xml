@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Lunixis</string>
-    <string name="select_os_header">Chọn hệ điều hành</string>
     <string name="target_xfce_title">Linux (Desktop)</string>
     <string name="target_terminal_title">Linux (Terminal)</string>
     <string name="target_terminal_sub">Ubuntu 24.04.5 ARM64 - bash PTY, cài gói bằng apt</string>
@@ -10,7 +9,6 @@
     <string name="desc_terminal">Vào thẳng dòng lệnh Ubuntu 24.04 ARM64 trong PRoot. Thích hợp chạy script, lập trình và cài công cụ CLI.</string>
     <string name="security_notice">Lưu ý: PRoot chạy userspace cùng UID app, không phải môi trường cách ly bảo mật.</string>
     <string name="autoboot_countdown">Tự động khởi động sau %1$d s (chạm để hủy)</string>
-    <string name="btn_uefi_setup">Cài đặt UEFI</string>
     <string name="btn_boot_now">Khởi động</string>
     <string name="btn_download_and_boot">Tải &amp; Khởi động</string>
     <string name="btn_retry">Thử lại</string>
@@ -29,19 +27,12 @@
     <string name="status_extracting">Đang giải nén (%1$d tệp)...</string>
     <string name="session_running">Phiên Desktop đang chạy nền</string>
     <string name="btn_open_desktop_view">Quay lại Desktop</string>
-    <string name="tab_main">Chính</string>
-    <string name="tab_advanced">Nâng cao</string>
-    <string name="tab_boot">Khởi động</string>
-    <string name="tab_storage">Bộ nhớ</string>
-    <string name="tab_tools">Công cụ</string>
-    <string name="tab_save_exit">Lưu &amp; Thoát</string>
     <string name="sec_quick_setup">Thiết lập nhanh</string>
     <string name="sec_this_device">Thông tin thiết bị</string>
     <string name="sec_display_input">Hiển thị và điều khiển</string>
     <string name="sec_proot_runtime">PRoot và môi trường</string>
     <string name="sec_startup">Khởi động</string>
     <string name="sec_storage">Dung lượng và gói hệ thống</string>
-    <string name="sec_boot_override">Khởi động nhanh</string>
     <string name="opt_recommended">Cấu hình khuyến nghị</string>
     <string name="opt_display_scale">Tỷ lệ hiển thị X11</string>
     <string name="opt_display_scale_sub">Chỉnh DPI khung hình desktop (75% - 200%)</string>
@@ -64,10 +55,6 @@
     <string name="btn_refresh_storage">Làm mới dung lượng</string>
     <string name="btn_clean_cache">Dọn cache APT và tệp tải</string>
     <string name="btn_reinstall">Xóa Ubuntu rootfs</string>
-    <string name="btn_discard">Hủy</string>
-    <string name="btn_save_exit">Lưu &amp; Thoát</string>
-    <string name="btn_save_boot">Lưu &amp; Khởi động</string>
-    <string name="save_boot_now">Lưu cấu hình và chạy ngay</string>
     <string name="confirm_reinstall_title">Xóa Ubuntu 24.04?</string>
     <string name="confirm_reinstall_msg">Toàn bộ tệp trong rootfs sẽ bị xóa khỏi bộ nhớ app.</string>
     <string name="btn_cancel">Hủy</string>
@@ -114,7 +101,6 @@
     <string name="no_backup_found">Chưa có bản sao lưu</string>
     <string name="btn_install_vi_fonts">Cài font tiếng Việt, locale &amp; bộ gõ Unikey</string>
     <string name="btn_start_ssh">Khởi động máy chủ SSH (cổng 2222)</string>
-    <string name="external_touchpad_hint">Đang xuất desktop ra màn hình ngoài. Vuốt trên màn hình điện thoại làm touchpad.</string>
     <string name="external_trackpad_gestures">1 ngón: di chuyển, chạm = chuột trái; 2 ngón: cuộn, chạm = chuột phải; chạm đúp giữ: kéo thả</string>
     <string name="trackpad_btn_left">Chuột trái</string>
     <string name="trackpad_btn_middle">Giữa</string>
@@ -143,7 +129,6 @@
     <string name="opt_web_hub_sub">Quản lý tệp /root và dịch vụ Linux qua trình duyệt laptop</string>
     <string name="btn_copy_hub_url">Sao chép URL: %1$s</string>
     <string name="sec_software_center">Kho cài nhanh phần mềm (1 chạm)</string>
-    <string name="tab_apps">Apps &amp; Hub</string>
     <string name="btn_verify_integrity">Kiểm tra toàn vẹn rootfs &amp; mạng</string>
     <string name="home_up_dir">Quay lại thư mục cha</string>
     <string name="confirm_delete_file_title">Xác nhận xóa tệp</string>
