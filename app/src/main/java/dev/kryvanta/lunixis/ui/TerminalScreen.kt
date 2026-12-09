@@ -1,5 +1,7 @@
 // Lunixis. SPDX-License-Identifier: AGPL-3.0-or-later
-package dev.kryvanta.lunixis
+package dev.kryvanta.lunixis.ui
+
+import dev.kryvanta.lunixis.*
 
 import android.content.ClipboardManager
 import android.content.Context
@@ -96,7 +98,7 @@ fun TerminalScreen(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(UefiColors.Surface),
+                .background(SuiteColors.Surface),
         ) {
             Row(
                 modifier = Modifier
@@ -109,11 +111,11 @@ fun TerminalScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f),
                 ) {
-                    TerminalIcon(tint = UefiColors.Accent, size = 18.dp)
+                    TerminalIcon(tint = SuiteColors.Accent, size = 18.dp)
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = "$distroName - Terminal",
-                        color = UefiColors.TextPrimary,
+                        color = SuiteColors.TextPrimary,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -125,8 +127,8 @@ fun TerminalScreen(
                 ) {
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(DeskRadius.Small))
-                            .background(UefiColors.SurfaceElevated)
+                            .clip(RoundedCornerShape(SuiteRadius.Small))
+                            .background(SuiteColors.SurfaceElevated)
                             .clickable {
                                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                                 val clipText = cm?.primaryClip?.takeIf { it.itemCount > 0 }
@@ -137,51 +139,51 @@ fun TerminalScreen(
                             }
                             .padding(horizontal = 8.dp, vertical = 5.dp),
                     ) {
-                        Text(text = stringResource(R.string.term_paste), color = UefiColors.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                        Text(text = stringResource(R.string.term_paste), color = SuiteColors.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                     }
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(DeskRadius.Small))
-                            .background(UefiColors.SurfaceElevated)
+                            .clip(RoundedCornerShape(SuiteRadius.Small))
+                            .background(SuiteColors.SurfaceElevated)
                             .clickable { showSnippets = true }
                             .padding(horizontal = 8.dp, vertical = 5.dp),
                     ) {
-                        Text(text = stringResource(R.string.term_snippets), color = UefiColors.Accent, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                        Text(text = stringResource(R.string.term_snippets), color = SuiteColors.Accent, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                     }
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(DeskRadius.Small))
-                            .background(UefiColors.SurfaceElevated)
+                            .clip(RoundedCornerShape(SuiteRadius.Small))
+                            .background(SuiteColors.SurfaceElevated)
                             .clickable {
                                 fontSizePx = (fontSizePx - 3).coerceAtLeast(16)
                                 terminalViewRef?.setTextSize(fontSizePx)
                             }
                             .padding(horizontal = 8.dp, vertical = 5.dp),
                     ) {
-                        Text(text = "A-", color = UefiColors.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                        Text(text = "A-", color = SuiteColors.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                     }
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(DeskRadius.Small))
-                            .background(UefiColors.SurfaceElevated)
+                            .clip(RoundedCornerShape(SuiteRadius.Small))
+                            .background(SuiteColors.SurfaceElevated)
                             .clickable {
                                 fontSizePx = (fontSizePx + 3).coerceAtMost(46)
                                 terminalViewRef?.setTextSize(fontSizePx)
                             }
                             .padding(horizontal = 8.dp, vertical = 5.dp),
                     ) {
-                        Text(text = "A+", color = UefiColors.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                        Text(text = "A+", color = SuiteColors.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                     }
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(DeskRadius.Small))
-                            .background(UefiColors.SurfaceElevated)
+                            .clip(RoundedCornerShape(SuiteRadius.Small))
+                            .background(SuiteColors.SurfaceElevated)
                             .clickable(onClick = onBackHome)
                             .padding(horizontal = 9.dp, vertical = 5.dp),
                     ) {
                         Text(
                             text = stringResource(R.string.back_home),
-                            color = UefiColors.TextPrimary,
+                            color = SuiteColors.TextPrimary,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium,
                         )
@@ -201,8 +203,8 @@ fun TerminalScreen(
                         val isActive = tab.id == activeTabId
                         Row(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(DeskRadius.Small))
-                                .background(if (isActive) UefiColors.Accent else UefiColors.SurfaceElevated)
+                                .clip(RoundedCornerShape(SuiteRadius.Small))
+                                .background(if (isActive) SuiteColors.Accent else SuiteColors.SurfaceElevated)
                                 .clickable { onSelectTab(tab.id) }
                                 .padding(horizontal = 10.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -210,7 +212,7 @@ fun TerminalScreen(
                         ) {
                             Text(
                                 text = tab.title,
-                                color = if (isActive) androidx.compose.ui.graphics.Color.White else UefiColors.TextPrimary,
+                                color = if (isActive) androidx.compose.ui.graphics.Color.White else SuiteColors.TextPrimary,
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -218,7 +220,7 @@ fun TerminalScreen(
                             if (tabs.size > 1) {
                                 Text(
                                     text = "x",
-                                    color = if (isActive) androidx.compose.ui.graphics.Color.White else UefiColors.TextMuted,
+                                    color = if (isActive) androidx.compose.ui.graphics.Color.White else SuiteColors.TextMuted,
                                     fontFamily = FontFamily.Monospace,
                                     fontSize = 11.sp,
                                     modifier = Modifier.clickable { onCloseTab(tab.id) },
@@ -228,15 +230,15 @@ fun TerminalScreen(
                     }
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(DeskRadius.Small))
-                            .background(UefiColors.SurfaceElevated)
-                            .border(1.dp, UefiColors.Border, RoundedCornerShape(DeskRadius.Small))
+                            .clip(RoundedCornerShape(SuiteRadius.Small))
+                            .background(SuiteColors.SurfaceElevated)
+                            .border(1.dp, SuiteColors.Border, RoundedCornerShape(SuiteRadius.Small))
                             .clickable(onClick = onAddTab)
                             .padding(horizontal = 10.dp, vertical = 4.dp),
                     ) {
                         Text(
                             text = "+",
-                            color = UefiColors.Accent,
+                            color = SuiteColors.Accent,
                             fontFamily = FontFamily.Monospace,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
@@ -244,7 +246,7 @@ fun TerminalScreen(
                     }
                 }
             }
-            UefiDivider()
+            SuiteDivider()
         }
 
         AndroidView(
@@ -295,15 +297,15 @@ fun TerminalScreen(
 
     if (showSnippets) {
         AlertDialog(
-            containerColor = UefiColors.SurfaceElevated,
-            titleContentColor = UefiColors.TextPrimary,
-            textContentColor = UefiColors.TextMuted,
+            containerColor = SuiteColors.SurfaceElevated,
+            titleContentColor = SuiteColors.TextPrimary,
+            textContentColor = SuiteColors.TextMuted,
             onDismissRequest = { showSnippets = false },
             title = { Text(stringResource(R.string.term_snippets), fontWeight = FontWeight.SemiBold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     for ((label, cmd) in TERMINAL_SNIPPETS) {
-                        UefiSelectableItem(
+                        SuiteSelectableItem(
                             selected = false,
                             onClick = {
                                 showSnippets = false
@@ -311,8 +313,8 @@ fun TerminalScreen(
                             },
                         ) {
                             Column {
-                                Text(text = label, color = UefiColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                Text(text = cmd.trim(), color = UefiColors.TextMuted, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                                Text(text = label, color = SuiteColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                Text(text = cmd.trim(), color = SuiteColors.TextMuted, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
                             }
                         }
                     }
@@ -321,7 +323,7 @@ fun TerminalScreen(
             confirmButton = {},
             dismissButton = {
                 TextButton(onClick = { showSnippets = false }) {
-                    Text(stringResource(R.string.btn_cancel), color = UefiColors.TextPrimary)
+                    Text(stringResource(R.string.btn_cancel), color = SuiteColors.TextPrimary)
                 }
             },
         )

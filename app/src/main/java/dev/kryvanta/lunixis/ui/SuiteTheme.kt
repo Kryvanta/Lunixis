@@ -1,5 +1,7 @@
 // Lunixis. SPDX-License-Identifier: AGPL-3.0-or-later
-package dev.kryvanta.lunixis
+package dev.kryvanta.lunixis.ui
+
+import dev.kryvanta.lunixis.*
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -40,62 +42,71 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * Pure Dark Monolith palette aligned with Olyvexis, Trilith, iDesk, and Mirrovex.
+ * Kryvanta VM Suite - Pure-Dark Solid Matte palette (Kryvanta Blue accent).
  */
-object UefiColors {
-    val Bg = Color(0xFF000000)
-    val Surface = Color(0xFF101010)
-    val SurfaceElevated = Color(0xFF212121)
-    val SurfaceInteractive = Color(0xFF292929)
+object SuiteColors {
+    val Bg = Color(0xFF09090B)
+    val NavBg = Color(0xFF0E0E11)
+    val Surface = Color(0xFF151518)
+    val SurfaceElevated = Color(0xFF222226)
+    val SurfaceInteractive = Color(0xFF2B2B31)
     val SurfaceSelected = Color(0x220A84FF)
-    val Border = Color(0xFF262626)
-    val BorderMedium = Color(0x2EFFFFFF)
-    val Divider = Color(0xFF202020)
+    val Border = Color(0xFF28282E)
+    val BorderMedium = Color(0xFF35353D)
+    val Divider = Color(0xFF202026)
     val Accent = Color(0xFF0A84FF)
     val OnAccent = Color(0xFFFFFFFF)
     val AccentBright = Color(0xFF409CFF)
     val PrimaryBtn = Color(0xFF0A84FF)
     val TextPrimary = Color(0xFFFFFFFF)
-    val TextMuted = Color(0xFFABABAB)
-    val TextSubtle = Color(0xFF8E8E8E)
-    val Success = Color(0xFF30D158)
-    val SuccessBg = Color(0x2230D158)
-    val Warn = Color(0xFFFF9F0A)
-    val Error = Color(0xFFFF453A)
+    val TextMuted = Color(0xFFA1A1AA)
+    val TextSubtle = Color(0xFF71717A)
+    val Success = Color(0xFF22C55E)
+    val SuccessBg = Color(0x2222C55E)
+    val Warn = Color(0xFFF59E0B)
+    val WarnBg = Color(0x22F59E0B)
+    val Error = Color(0xFFEF4444)
+    val ErrorBg = Color(0x22EF4444)
 }
 
-object DeskRadius {
+object SuiteRadius {
     val Small = 8.dp
-    val Control = 12.dp
-    val Section = 16.dp
-    val Card = 22.dp
+    val Control = 10.dp
+    val Section = 14.dp
+    val Card = 16.dp
+}
+
+enum class SuiteHubTab {
+    MACHINES,
+    GET_OS,
+    CONFIG,
 }
 
 @Composable
-fun UefiBackdrop(
+fun SuiteBackdrop(
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit,
 ) {
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(UefiColors.Bg),
+            .background(SuiteColors.Bg),
         content = content,
     )
 }
 
 @Composable
-fun UefiDivider(modifier: Modifier = Modifier) {
+fun SuiteDivider(modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(1.dp)
-            .background(UefiColors.Divider),
+            .background(SuiteColors.Divider),
     )
 }
 
 @Composable
-fun UefiTopBar(
+fun SuiteTopBar(
     title: String,
     badge: String? = null,
     rightText: String? = null,
@@ -104,7 +115,7 @@ fun UefiTopBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(UefiColors.Bg)
+            .background(SuiteColors.Bg)
             .padding(horizontal = 18.dp, vertical = 14.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
@@ -113,11 +124,11 @@ fun UefiTopBar(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.weight(1f),
         ) {
-            UefiMarkIcon(size = 22.dp)
+            SuiteBrandIcon(size = 22.dp)
             Spacer(modifier = Modifier.width(12.dp))
             Text(
                 text = title,
-                color = UefiColors.TextPrimary,
+                color = SuiteColors.TextPrimary,
                 fontWeight = FontWeight.Bold,
                 fontSize = 20.sp,
                 letterSpacing = (-0.3).sp,
@@ -132,7 +143,7 @@ fun UefiTopBar(
             if (!rightText.isNullOrBlank()) {
                 Text(
                     text = rightText,
-                    color = UefiColors.TextMuted,
+                    color = SuiteColors.TextMuted,
                     fontFamily = FontFamily.Monospace,
                     style = TextStyle(fontFeatureSettings = "tnum"),
                     fontSize = 11.sp,
@@ -142,13 +153,13 @@ fun UefiTopBar(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
-                        .background(UefiColors.Surface)
-                        .border(1.dp, UefiColors.Border, RoundedCornerShape(999.dp))
+                        .background(SuiteColors.Surface)
+                        .border(1.dp, SuiteColors.Border, RoundedCornerShape(999.dp))
                         .padding(horizontal = 10.dp, vertical = 4.dp),
                 ) {
                     Text(
                         text = badge,
-                        color = UefiColors.TextMuted,
+                        color = SuiteColors.TextMuted,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 11.sp,
                     )
@@ -162,13 +173,13 @@ fun UefiTopBar(
 }
 
 @Composable
-fun UefiSectionLabel(
+fun SuiteSectionLabel(
     text: String,
     modifier: Modifier = Modifier,
 ) {
     Text(
         text = text.uppercase(),
-        color = UefiColors.TextSubtle,
+        color = SuiteColors.TextSubtle,
         fontSize = 11.sp,
         fontWeight = FontWeight.SemiBold,
         letterSpacing = 0.9.sp,
@@ -177,17 +188,17 @@ fun UefiSectionLabel(
 }
 
 @Composable
-fun UefiCard(
+fun SuiteCard(
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = DeskRadius.Card,
+    cornerRadius: Dp = SuiteRadius.Card,
     padding: Dp = 18.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shape = RoundedCornerShape(cornerRadius)
     Surface(
-        color = UefiColors.Surface,
+        color = SuiteColors.Surface,
         shape = shape,
-        border = BorderStroke(1.dp, UefiColors.Border),
+        border = BorderStroke(1.dp, SuiteColors.Border),
         modifier = modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(padding), content = content)
@@ -195,21 +206,21 @@ fun UefiCard(
 }
 
 @Composable
-fun UefiSelectableItem(
+fun SuiteSelectableItem(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    val shape = RoundedCornerShape(DeskRadius.Control)
-    val bg = if (selected) UefiColors.SurfaceSelected else UefiColors.SurfaceElevated
+    val shape = RoundedCornerShape(SuiteRadius.Control)
+    val bg = if (selected) SuiteColors.SurfaceSelected else SuiteColors.SurfaceElevated
     Box(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
             .background(bg)
             .then(
-                if (selected) Modifier.border(1.dp, UefiColors.Accent, shape) else Modifier,
+                if (selected) Modifier.border(1.dp, SuiteColors.Accent, shape) else Modifier,
             )
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
@@ -219,21 +230,21 @@ fun UefiSelectableItem(
 }
 
 @Composable
-fun UefiSettingRow(
+fun SuiteSettingRow(
     title: String,
     subtitle: String? = null,
     selected: Boolean = false,
     onSelect: () -> Unit,
     control: @Composable () -> Unit,
 ) {
-    val shape = RoundedCornerShape(DeskRadius.Control)
+    val shape = RoundedCornerShape(SuiteRadius.Control)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(if (selected) UefiColors.SurfaceSelected else UefiColors.SurfaceElevated)
+            .background(if (selected) SuiteColors.SurfaceSelected else SuiteColors.SurfaceElevated)
             .then(
-                if (selected) Modifier.border(1.dp, UefiColors.Accent.copy(alpha = 0.7f), shape) else Modifier,
+                if (selected) Modifier.border(1.dp, SuiteColors.Accent.copy(alpha = 0.7f), shape) else Modifier,
             )
             .clickable(onClick = onSelect)
             .padding(horizontal = 14.dp, vertical = 12.dp),
@@ -247,7 +258,7 @@ fun UefiSettingRow(
         ) {
             Text(
                 text = title,
-                color = UefiColors.TextPrimary,
+                color = SuiteColors.TextPrimary,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,
             )
@@ -255,7 +266,7 @@ fun UefiSettingRow(
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = subtitle,
-                    color = UefiColors.TextMuted,
+                    color = SuiteColors.TextMuted,
                     fontSize = 12.sp,
                     lineHeight = 16.sp,
                 )
@@ -266,16 +277,16 @@ fun UefiSettingRow(
 }
 
 @Composable
-fun <T> UefiSegmentedControl(
+fun <T> SuiteSegmentedControl(
     options: List<Pair<T, String>>,
     selected: T,
     onSelected: (T) -> Unit,
 ) {
     Row(
         modifier = Modifier
-            .clip(RoundedCornerShape(DeskRadius.Control))
-            .background(UefiColors.Bg)
-            .border(1.dp, UefiColors.Border, RoundedCornerShape(DeskRadius.Control))
+            .clip(RoundedCornerShape(SuiteRadius.Control))
+            .background(SuiteColors.Bg)
+            .border(1.dp, SuiteColors.Border, RoundedCornerShape(SuiteRadius.Control))
             .padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
@@ -284,13 +295,13 @@ fun <T> UefiSegmentedControl(
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(9.dp))
-                    .background(if (active) UefiColors.Accent else Color.Transparent)
+                    .background(if (active) SuiteColors.Accent else Color.Transparent)
                     .clickable { onSelected(value) }
                     .padding(horizontal = 10.dp, vertical = 6.dp),
             ) {
                 Text(
                     text = label,
-                    color = if (active) UefiColors.OnAccent else UefiColors.TextMuted,
+                    color = if (active) SuiteColors.OnAccent else SuiteColors.TextMuted,
                     fontSize = 12.sp,
                     style = TextStyle(fontFeatureSettings = "tnum"),
                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
@@ -302,7 +313,7 @@ fun <T> UefiSegmentedControl(
 }
 
 @Composable
-fun UefiStepper(
+fun SuiteStepper(
     valueText: String,
     canDecrement: Boolean,
     canIncrement: Boolean,
@@ -316,7 +327,7 @@ fun UefiStepper(
         StepperBtn("-", enabled = canDecrement, onClick = onDecrement)
         Text(
             text = valueText,
-            color = UefiColors.TextPrimary,
+            color = SuiteColors.TextPrimary,
             fontFamily = FontFamily.Monospace,
             style = TextStyle(fontFeatureSettings = "tnum"),
             fontSize = 13.sp,
@@ -334,14 +345,14 @@ private fun StepperBtn(label: String, enabled: Boolean, onClick: () -> Unit) {
         modifier = Modifier
             .width(34.dp)
             .height(30.dp)
-            .clip(RoundedCornerShape(DeskRadius.Small))
-            .background(UefiColors.SurfaceInteractive)
+            .clip(RoundedCornerShape(SuiteRadius.Small))
+            .background(SuiteColors.SurfaceInteractive)
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = label,
-            color = if (enabled) UefiColors.TextPrimary else UefiColors.TextSubtle.copy(alpha = 0.45f),
+            color = if (enabled) SuiteColors.TextPrimary else SuiteColors.TextSubtle.copy(alpha = 0.45f),
             fontFamily = FontFamily.Monospace,
             fontWeight = FontWeight.Bold,
             fontSize = 14.sp,
@@ -350,7 +361,7 @@ private fun StepperBtn(label: String, enabled: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-fun UefiToggle(
+fun SuiteToggle(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
 ) {
@@ -358,24 +369,24 @@ fun UefiToggle(
         checked = checked,
         onCheckedChange = onCheckedChange,
         colors = SwitchDefaults.colors(
-            checkedThumbColor = UefiColors.OnAccent,
-            checkedTrackColor = UefiColors.Success,
-            uncheckedThumbColor = UefiColors.TextMuted,
-            uncheckedTrackColor = UefiColors.SurfaceInteractive,
-            uncheckedBorderColor = UefiColors.Border,
+            checkedThumbColor = SuiteColors.OnAccent,
+            checkedTrackColor = SuiteColors.Success,
+            uncheckedThumbColor = SuiteColors.TextMuted,
+            uncheckedTrackColor = SuiteColors.SurfaceInteractive,
+            uncheckedBorderColor = SuiteColors.Border,
         ),
     )
 }
 
 @Composable
-fun UefiFooterBar(
+fun SuiteFooterBar(
     modifier: Modifier = Modifier,
     content: @Composable RowScope.() -> Unit,
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .background(UefiColors.Bg)
+            .background(SuiteColors.Bg)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -384,18 +395,18 @@ fun UefiFooterBar(
 }
 
 @Composable
-fun UefiPrimaryButton(
+fun SuitePrimaryButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     trailingPlayIcon: Boolean = false,
 ) {
-    val shape = RoundedCornerShape(DeskRadius.Control)
+    val shape = RoundedCornerShape(SuiteRadius.Control)
     Box(
         modifier = modifier
-            .height(50.dp)
+            .height(48.dp)
             .clip(shape)
-            .background(UefiColors.PrimaryBtn)
+            .background(SuiteColors.PrimaryBtn)
             .clickable(onClick = onClick)
             .padding(horizontal = 18.dp),
         contentAlignment = Alignment.Center,
@@ -406,21 +417,21 @@ fun UefiPrimaryButton(
         ) {
             Text(
                 text = text,
-                color = UefiColors.OnAccent,
-                fontWeight = FontWeight.SemiBold,
+                color = SuiteColors.OnAccent,
+                fontWeight = FontWeight.Bold,
                 fontSize = 15.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             if (trailingPlayIcon) {
-                PlayArrowIcon(tint = UefiColors.OnAccent, size = 12.dp)
+                PlayArrowIcon(tint = SuiteColors.OnAccent, size = 12.dp)
             }
         }
     }
 }
 
 @Composable
-fun UefiSecondaryButton(
+fun SuiteSecondaryButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -428,14 +439,14 @@ fun UefiSecondaryButton(
     contentPadding: PaddingValues = PaddingValues(horizontal = 14.dp),
     leadingIcon: (@Composable () -> Unit)? = null,
 ) {
-    val shape = RoundedCornerShape(DeskRadius.Control)
-    val borderColor = if (danger) UefiColors.Error.copy(alpha = 0.65f) else UefiColors.BorderMedium
-    val contentColor = if (danger) UefiColors.Error else UefiColors.TextPrimary
+    val shape = RoundedCornerShape(SuiteRadius.Control)
+    val borderColor = if (danger) SuiteColors.Error else SuiteColors.Border
+    val contentColor = if (danger) SuiteColors.Error else SuiteColors.TextPrimary
     Box(
         modifier = modifier
-            .height(46.dp)
+            .height(48.dp)
             .clip(shape)
-            .background(UefiColors.SurfaceElevated)
+            .background(if (danger) SuiteColors.ErrorBg else SuiteColors.SurfaceElevated)
             .border(1.dp, borderColor, shape)
             .clickable(onClick = onClick)
             .padding(contentPadding),
@@ -457,5 +468,134 @@ fun UefiSecondaryButton(
                 overflow = TextOverflow.Ellipsis,
             )
         }
+    }
+}
+
+@Composable
+fun <T> SuiteSegmentedBar(
+    options: List<Pair<T, String>>,
+    selected: T,
+    onSelected: (T) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(SuiteRadius.Control)
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(SuiteColors.Surface)
+            .border(1.dp, SuiteColors.Border, shape)
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        for ((value, label) in options) {
+            val active = value == selected
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(34.dp)
+                    .clip(RoundedCornerShape(SuiteRadius.Small))
+                    .background(if (active) SuiteColors.Accent else Color.Transparent)
+                    .clickable { onSelected(value) }
+                    .padding(horizontal = 6.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = label,
+                    color = if (active) SuiteColors.OnAccent else SuiteColors.TextMuted,
+                    fontSize = 12.sp,
+                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun SuiteBottomNav(
+    activeTab: SuiteHubTab,
+    machinesLabel: String,
+    getOsLabel: String,
+    configLabel: String,
+    onSelect: (SuiteHubTab) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(SuiteColors.NavBg),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(SuiteColors.Divider),
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(60.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            NavDockItem(
+                label = machinesLabel,
+                selected = activeTab == SuiteHubTab.MACHINES,
+                onClick = { onSelect(SuiteHubTab.MACHINES) },
+                icon = { tint -> MonitorIcon(tint = tint, size = 20.dp) },
+                modifier = Modifier.weight(1f),
+            )
+            NavDockItem(
+                label = getOsLabel,
+                selected = activeTab == SuiteHubTab.GET_OS,
+                onClick = { onSelect(SuiteHubTab.GET_OS) },
+                icon = { tint -> DownloadCircleIcon(tint = tint, size = 20.dp) },
+                modifier = Modifier.weight(1f),
+            )
+            NavDockItem(
+                label = configLabel,
+                selected = activeTab == SuiteHubTab.CONFIG,
+                onClick = { onSelect(SuiteHubTab.CONFIG) },
+                icon = { tint -> SettingsGearIcon(tint = tint, size = 20.dp) },
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun NavDockItem(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    icon: @Composable (Color) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val contentTint = if (selected) SuiteColors.AccentBright else SuiteColors.TextSubtle
+    Column(
+        modifier = modifier
+            .clickable(onClick = onClick)
+            .padding(bottom = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            modifier = Modifier
+                .padding(bottom = 6.dp)
+                .width(28.dp)
+                .height(3.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(if (selected) SuiteColors.AccentBright else Color.Transparent),
+        )
+        icon(contentTint)
+        Spacer(modifier = Modifier.height(3.dp))
+        Text(
+            text = label,
+            color = contentTint,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }

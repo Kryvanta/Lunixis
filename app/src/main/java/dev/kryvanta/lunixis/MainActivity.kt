@@ -16,18 +16,26 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.core.content.ContextCompat
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import com.termux.view.TerminalView
@@ -35,16 +43,17 @@ import dev.kryvanta.lunixis.session.SupervisedState
 import dev.kryvanta.lunixis.session.shizuku.ShizukuManager
 import dev.kryvanta.lunixis.terminal.LunixisTerminalClient
 import dev.kryvanta.lunixis.terminal.TerminalExtraKeysState
+import dev.kryvanta.lunixis.ui.*
 
-private val UefiColorScheme = darkColorScheme(
-    primary = UefiColors.PrimaryBtn,
-    onPrimary = UefiColors.TextPrimary,
-    background = UefiColors.Bg,
-    surface = UefiColors.Surface,
-    onBackground = UefiColors.TextPrimary,
-    onSurface = UefiColors.TextPrimary,
-    onSurfaceVariant = UefiColors.TextMuted,
-    error = UefiColors.Error,
+private val SuiteColorScheme = darkColorScheme(
+    primary = SuiteColors.PrimaryBtn,
+    onPrimary = SuiteColors.TextPrimary,
+    background = SuiteColors.Bg,
+    surface = SuiteColors.Surface,
+    onBackground = SuiteColors.TextPrimary,
+    onSurface = SuiteColors.TextPrimary,
+    onSurfaceVariant = SuiteColors.TextMuted,
+    error = SuiteColors.Error,
 )
 
 class MainActivity : ComponentActivity() {
@@ -62,7 +71,7 @@ class MainActivity : ComponentActivity() {
         LunixisUpdateChecker.init(applicationContext)
 
         setContent {
-            MaterialTheme(colorScheme = UefiColorScheme) {
+            MaterialTheme(colorScheme = SuiteColorScheme) {
                 val activeScreen by viewModel.activeScreen.collectAsState()
                 var crashReport by rememberSaveable {
                     mutableStateOf(LunixisCrashReporter.takeLastReport(this@MainActivity))
@@ -89,14 +98,11 @@ class MainActivity : ComponentActivity() {
                 }
 
                 when (activeScreen) {
-                    LunixisScreen.BOOT_MANAGER -> BootManagerRoute(
+                    LunixisScreen.MACHINES,
+                    LunixisScreen.CONFIG -> SuiteHubRoute(
                         activity = this@MainActivity,
                         viewModel = viewModel,
-                        terminalClient = terminalClient,
-                    )
-                    LunixisScreen.UEFI_SETUP -> UefiSetupRoute(
-                        activity = this@MainActivity,
-                        viewModel = viewModel,
+                        activeScreen = activeScreen,
                         terminalClient = terminalClient,
                     )
                     LunixisScreen.BOOT_PROGRESS -> BootProgressRoute(
@@ -124,9 +130,9 @@ class MainActivity : ComponentActivity() {
 
                 crashReport?.let { report ->
                     AlertDialog(
-                        containerColor = UefiColors.SurfaceElevated,
-                        titleContentColor = UefiColors.TextPrimary,
-                        textContentColor = UefiColors.TextMuted,
+                        containerColor = SuiteColors.SurfaceElevated,
+                        titleContentColor = SuiteColors.TextPrimary,
+                        textContentColor = SuiteColors.TextMuted,
                         onDismissRequest = { crashReport = null },
                         title = { Text("Lunixis", fontWeight = FontWeight.SemiBold) },
                         text = { Text(stringResource(R.string.crash_notice)) },
@@ -135,7 +141,7 @@ class MainActivity : ComponentActivity() {
                                 LunixisUpdateChecker.openUrl(this@MainActivity, LunixisCrashReporter.issueUrl(report))
                                 crashReport = null
                             }) {
-                                Text(stringResource(R.string.crash_send), color = UefiColors.Accent)
+                                Text(stringResource(R.string.crash_send), color = SuiteColors.Accent)
                             }
                         },
                         dismissButton = {
@@ -144,7 +150,7 @@ class MainActivity : ComponentActivity() {
                                     ?.setPrimaryClip(ClipData.newPlainText("Lunixis crash", report))
                                 crashReport = null
                             }) {
-                                Text(stringResource(R.string.crash_copy), color = UefiColors.TextPrimary)
+                                Text(stringResource(R.string.crash_copy), color = SuiteColors.TextPrimary)
                             }
                         },
                     )
@@ -162,11 +168,29 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun BootManagerRoute(
+private fun SuiteHubRoute(
     activity: MainActivity,
     viewModel: LunixisViewModel,
+    activeScreen: LunixisScreen,
     terminalClient: LunixisTerminalClient,
 ) {
+    var activeTab by rememberSaveable {
+        mutableStateOf(
+            if (activeScreen == LunixisScreen.CONFIG) SuiteHubTab.CONFIG else SuiteHubTab.MACHINES,
+        )
+    }
+    LaunchedEffect(activeScreen) {
+        if (activeScreen == LunixisScreen.CONFIG) {
+            activeTab = SuiteHubTab.CONFIG
+        }
+    }
+    BackHandler(enabled = activeTab != SuiteHubTab.MACHINES) {
+        activeTab = SuiteHubTab.MACHINES
+        if (activeScreen == LunixisScreen.CONFIG) {
+            viewModel.closeConfig()
+        }
+    }
+
     val selectedTarget by viewModel.selectedTarget.collectAsState()
     val installState by viewModel.installState.collectAsState()
     val settings by viewModel.settings.collectAsState()
@@ -178,52 +202,15 @@ private fun BootManagerRoute(
     val processState by viewModel.processState.collectAsState()
     val lastMessage by viewModel.lastMessage.collectAsState()
 
-    BootManagerScreen(
-        selectedTarget = selectedTarget,
-        installState = installState,
-        settings = settings,
-        hardwareInfo = hardwareInfo,
-        installedDistroIds = installedDistroIds,
-        privilegeTier = privilegeTier,
-        freeStorageBytes = storageStats.freeBytes,
-        x11State = x11State,
-        desktopRunning = processState is SupervisedState.Running,
-        lastMessage = lastMessage,
-        onSelectTarget = { viewModel.selectBootTarget(it) },
-        onBootTarget = { target ->
-            viewModel.bootTarget(activity, target, terminalClient)
-        },
-        onQuickSelectDistro = { viewModel.quickSelectDistro(it) },
-        onQuickSelectDesktopEnv = { viewModel.quickSelectDesktopEnv(it) },
-        onOpenSetup = { viewModel.openUefiSetup() },
-        onReturnDesktop = { viewModel.returnToDesktopScreen() },
-        onStopSession = { viewModel.stopDesktopSession() },
-        onDismissMessage = { viewModel.clearMessage() },
-    )
-}
-
-@Composable
-private fun UefiSetupRoute(
-    activity: MainActivity,
-    viewModel: LunixisViewModel,
-    terminalClient: LunixisTerminalClient,
-) {
-    BackHandler { viewModel.closeUefiSetup() }
-    val settings by viewModel.settings.collectAsState()
-    val installState by viewModel.installState.collectAsState()
-    val hardwareInfo by viewModel.hardwareInfo.collectAsState()
-    val storageStats by viewModel.storageStats.collectAsState()
     val storageScanning by viewModel.storageScanning.collectAsState()
     val mesaInstalled by viewModel.mesaInstalled.collectAsState()
     val shizukuState by viewModel.shizukuState.collectAsState()
-    val privilegeTier by viewModel.privilegeTier.collectAsState()
     val phantomStatus by viewModel.phantomStatus.collectAsState()
     val gpuDiagRunning by viewModel.gpuDiagRunning.collectAsState()
     val gpuDiagOutput by viewModel.gpuDiagOutput.collectAsState()
     val toolTaskRunning by viewModel.toolTaskRunning.collectAsState()
     val toolTaskLog by viewModel.toolTaskLog.collectAsState()
     val headlessRunning by viewModel.headlessRunning.collectAsState()
-    val installedDistroIds by viewModel.installedDistroIds.collectAsState()
     val installedPackageIds by viewModel.installedPackageIds.collectAsState()
     val latestBackupPath by viewModel.latestBackupPath.collectAsState()
     val backupsList by viewModel.backupsList.collectAsState()
@@ -264,91 +251,151 @@ private fun UefiSetupRoute(
         }
     }
 
-    UefiSetupScreen(
-        initialSettings = settings,
-        installState = installState,
-        hardwareInfo = hardwareInfo,
-        storageStats = storageStats,
-        storageScanning = storageScanning,
-        mesaInstalled = mesaInstalled,
-        shizukuState = shizukuState,
-        privilegeTier = privilegeTier,
-        phantomStatus = phantomStatus,
-        gpuDiagRunning = gpuDiagRunning,
-        gpuDiagOutput = gpuDiagOutput,
-        toolTaskRunning = toolTaskRunning,
-        toolTaskLog = toolTaskLog,
-        headlessRunning = headlessRunning,
-        installedDistroIds = installedDistroIds,
-        installedPackageIds = installedPackageIds,
-        latestBackupPath = latestBackupPath,
-        backupsList = backupsList,
-        listeningPorts = listeningPorts,
-        homeFiles = homeFiles,
-        homeRelDir = homeRelDir,
-        webHubUrl = webHubUrl,
-        webHubPin = webHubPin,
-        onSaveAndExit = { updated ->
-            viewModel.saveSettings(updated)
-            viewModel.closeUefiSetup()
-        },
-        onSaveAndBoot = { updated, target ->
-            viewModel.saveSettings(updated)
-            viewModel.bootTarget(activity, target, terminalClient)
-        },
-        onDiscard = { viewModel.closeUefiSetup() },
-        onCleanCaches = { viewModel.cleanCaches() },
-        onDeleteRootfs = { viewModel.deleteAndResetDistro() },
-        onRefreshStorage = { viewModel.refreshStorageStats() },
-        onBackupRootfs = { viewModel.backupActiveDistro() },
-        onRestoreBackup = { viewModel.restoreLatestBackup() },
-        onRestoreBackupFile = { bk -> viewModel.restoreBackupFile(bk.file) },
-        onDeleteBackupFile = { bk -> viewModel.deleteBackupFile(bk.file) },
-        onImportCustomRootfs = { customRootfsLauncher.launch(arrayOf("*/*")) },
-        onVerifyRootfsIntegrity = { de -> viewModel.verifyRootfsIntegrity(de) },
-        onRefreshHomeFiles = { viewModel.refreshHomeFiles() },
-        onOpenHomeDir = { name -> viewModel.openHomeSubdir(name) },
-        onNavigateHomeUp = { viewModel.navigateHomeUp() },
-        onImportFileToHome = { homeImportLauncher.launch(arrayOf("*/*")) },
-        onExportHomeFile = { entry ->
-            pendingExportSource = entry
-            homeExportLauncher.launch(entry.name)
-        },
-        onDeleteHomeFile = { entry -> viewModel.deleteLinuxHomeFile(entry.file) },
-        onRefreshShizuku = { viewModel.refreshShizukuAndPhantom() },
-        onRequestShizukuPermission = { viewModel.requestShizukuPermission() },
-        onDisablePhantomKiller = { viewModel.disablePhantomProcessKiller() },
-        onInstallGpuTools = { viewModel.installGpuTools(it) },
-        onRunGpuDiagnostics = { viewModel.runGpuDiagnostics(it) },
-        onInstallAudioTools = { viewModel.installAudioTools(it) },
-        onInstallVietnameseFonts = { viewModel.installVietnameseFontsAndLocale(it) },
-        onStartSshServer = { viewModel.installAndStartSsh(it) },
-        onToggleHeadless = { viewModel.toggleHeadlessSession(activity, it) },
-        onStartCodeServer = { viewModel.startCodeServer(it) },
-        onInstallSoftwarePackage = { pkg, s -> viewModel.installSoftwarePackage(pkg, s) },
-        onRefreshPorts = { viewModel.refreshListeningPorts() },
-        onToggleWebHub = { viewModel.toggleWebHub() },
-        onBuildDiagnosticReport = { viewModel.buildDiagnosticReport() },
-        onBuildSessionLogs = { viewModel.buildSessionLogsText() },
-        onRequestStoragePermission = {
-            val readGranted = ContextCompat.checkSelfPermission(
-                activity,
-                Manifest.permission.READ_EXTERNAL_STORAGE,
-            ) == PackageManager.PERMISSION_GRANTED
-            val writeGranted = ContextCompat.checkSelfPermission(
-                activity,
-                Manifest.permission.WRITE_EXTERNAL_STORAGE,
-            ) == PackageManager.PERMISSION_GRANTED
-            if (!readGranted || !writeGranted) {
-                storagePermLauncher.launch(
-                    arrayOf(
-                        Manifest.permission.READ_EXTERNAL_STORAGE,
-                        Manifest.permission.WRITE_EXTERNAL_STORAGE,
-                    ),
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(SuiteColors.Bg)
+            .statusBarsPadding(),
+    ) {
+        Box(modifier = Modifier.weight(1f)) {
+            when (activeTab) {
+                SuiteHubTab.MACHINES -> MachinesScreen(
+                    selectedTarget = selectedTarget,
+                    installState = installState,
+                    settings = settings,
+                    hardwareInfo = hardwareInfo,
+                    installedDistroIds = installedDistroIds,
+                    privilegeTier = privilegeTier,
+                    freeStorageBytes = storageStats.freeBytes,
+                    x11State = x11State,
+                    desktopRunning = processState is SupervisedState.Running,
+                    lastMessage = lastMessage,
+                    onSelectTarget = { viewModel.selectBootTarget(it) },
+                    onBootTarget = { target ->
+                        viewModel.bootTarget(activity, target, terminalClient)
+                    },
+                    onQuickSelectDistro = { viewModel.quickSelectDistro(it) },
+                    onQuickSelectDesktopEnv = { viewModel.quickSelectDesktopEnv(it) },
+                    onOpenSetup = {
+                        viewModel.refreshSystemInfo(scanStorage = false)
+                        viewModel.refreshShizukuAndPhantom()
+                        activeTab = SuiteHubTab.CONFIG
+                    },
+                    onReturnDesktop = { viewModel.returnToDesktopScreen() },
+                    onStopSession = { viewModel.stopDesktopSession() },
+                    onDismissMessage = { viewModel.clearMessage() },
+                )
+
+                SuiteHubTab.GET_OS -> GetOsScreen(
+                    settings = settings,
+                    installState = installState,
+                    installedDistroIds = installedDistroIds,
+                    installedPackageIds = installedPackageIds,
+                    listeningPorts = listeningPorts,
+                    toolTaskRunning = toolTaskRunning,
+                    toolTaskLog = toolTaskLog,
+                    webHubUrl = webHubUrl,
+                    webHubPin = webHubPin,
+                    onQuickSelectDistro = { viewModel.quickSelectDistro(it) },
+                    onQuickSelectDesktopEnv = { viewModel.quickSelectDesktopEnv(it) },
+                    onImportCustomRootfs = { customRootfsLauncher.launch(arrayOf("*/*")) },
+                    onStartSshServer = { viewModel.installAndStartSsh(it) },
+                    onStartCodeServer = { viewModel.startCodeServer(it) },
+                    onInstallSoftwarePackage = { pkg, s -> viewModel.installSoftwarePackage(pkg, s) },
+                    onRefreshPorts = { viewModel.refreshListeningPorts() },
+                    onToggleWebHub = { viewModel.toggleWebHub() },
+                )
+
+                SuiteHubTab.CONFIG -> ConfigScreen(
+                    settings = settings,
+                    installState = installState,
+                    hardwareInfo = hardwareInfo,
+                    storageStats = storageStats,
+                    storageScanning = storageScanning,
+                    mesaInstalled = mesaInstalled,
+                    shizukuState = shizukuState,
+                    privilegeTier = privilegeTier,
+                    phantomStatus = phantomStatus,
+                    gpuDiagRunning = gpuDiagRunning,
+                    gpuDiagOutput = gpuDiagOutput,
+                    toolTaskRunning = toolTaskRunning,
+                    toolTaskLog = toolTaskLog,
+                    headlessRunning = headlessRunning,
+                    installedDistroIds = installedDistroIds,
+                    latestBackupPath = latestBackupPath,
+                    backupsList = backupsList,
+                    homeFiles = homeFiles,
+                    homeRelDir = homeRelDir,
+                    onSaveSettings = { viewModel.saveSettings(it) },
+                    onCleanCaches = { viewModel.cleanCaches() },
+                    onDeleteRootfs = { viewModel.deleteAndResetDistro() },
+                    onRefreshStorage = { viewModel.refreshStorageStats() },
+                    onBackupRootfs = { viewModel.backupActiveDistro() },
+                    onRestoreBackup = { viewModel.restoreLatestBackup() },
+                    onRestoreBackupFile = { bk -> viewModel.restoreBackupFile(bk.file) },
+                    onDeleteBackupFile = { bk -> viewModel.deleteBackupFile(bk.file) },
+                    onImportCustomRootfs = { customRootfsLauncher.launch(arrayOf("*/*")) },
+                    onVerifyRootfsIntegrity = { de -> viewModel.verifyRootfsIntegrity(de) },
+                    onRefreshHomeFiles = { viewModel.refreshHomeFiles() },
+                    onOpenHomeDir = { name -> viewModel.openHomeSubdir(name) },
+                    onNavigateHomeUp = { viewModel.navigateHomeUp() },
+                    onImportFileToHome = { homeImportLauncher.launch(arrayOf("*/*")) },
+                    onExportHomeFile = { entry ->
+                        pendingExportSource = entry
+                        homeExportLauncher.launch(entry.name)
+                    },
+                    onDeleteHomeFile = { entry -> viewModel.deleteLinuxHomeFile(entry.file) },
+                    onRefreshShizuku = { viewModel.refreshShizukuAndPhantom() },
+                    onRequestShizukuPermission = { viewModel.requestShizukuPermission() },
+                    onDisablePhantomKiller = { viewModel.disablePhantomProcessKiller() },
+                    onInstallGpuTools = { viewModel.installGpuTools(it) },
+                    onRunGpuDiagnostics = { viewModel.runGpuDiagnostics(it) },
+                    onInstallAudioTools = { viewModel.installAudioTools(it) },
+                    onInstallVietnameseFonts = { viewModel.installVietnameseFontsAndLocale(it) },
+                    onToggleHeadless = { viewModel.toggleHeadlessSession(activity, it) },
+                    onBuildDiagnosticReport = { viewModel.buildDiagnosticReport() },
+                    onBuildSessionLogs = { viewModel.buildSessionLogsText() },
+                    onRequestStoragePermission = {
+                        val readGranted = ContextCompat.checkSelfPermission(
+                            activity,
+                            Manifest.permission.READ_EXTERNAL_STORAGE,
+                        ) == PackageManager.PERMISSION_GRANTED
+                        val writeGranted = ContextCompat.checkSelfPermission(
+                            activity,
+                            Manifest.permission.WRITE_EXTERNAL_STORAGE,
+                        ) == PackageManager.PERMISSION_GRANTED
+                        if (!readGranted || !writeGranted) {
+                            storagePermLauncher.launch(
+                                arrayOf(
+                                    Manifest.permission.READ_EXTERNAL_STORAGE,
+                                    Manifest.permission.WRITE_EXTERNAL_STORAGE,
+                                ),
+                            )
+                        }
+                    },
                 )
             }
-        },
-    )
+        }
+
+        SuiteBottomNav(
+            activeTab = activeTab,
+            machinesLabel = stringResource(R.string.tab_machines),
+            getOsLabel = stringResource(R.string.tab_get_os),
+            configLabel = stringResource(R.string.tab_config),
+            onSelect = { tab ->
+                activeTab = tab
+                if (tab == SuiteHubTab.CONFIG) {
+                    viewModel.refreshSystemInfo(scanStorage = false)
+                    viewModel.refreshShizukuAndPhantom()
+                } else if (activeScreen == LunixisScreen.CONFIG) {
+                    viewModel.closeConfig()
+                }
+            },
+            modifier = Modifier
+                .background(SuiteColors.NavBg)
+                .navigationBarsPadding(),
+        )
+    }
 }
 
 @Composable
@@ -406,7 +453,7 @@ private fun DesktopRoute(
     viewModel: LunixisViewModel,
     terminalClient: LunixisTerminalClient,
 ) {
-    BackHandler { viewModel.showBootManagerScreen() }
+    BackHandler { viewModel.showMachinesScreen() }
     val x11State by viewModel.x11State.collectAsState()
     val settings by viewModel.settings.collectAsState()
     val desktopStatus by viewModel.desktopStatus.collectAsState()
@@ -429,7 +476,7 @@ private fun DesktopRoute(
         onToggleStatsOverlay = { viewModel.toggleStatsOverlay() },
         onToggleExternalDisplay = { viewModel.toggleExternalDisplay() },
         onOpenTerminal = { viewModel.openTerminal(terminalClient) },
-        onBackHome = { viewModel.showBootManagerScreen() },
+        onBackHome = { viewModel.showMachinesScreen() },
         onStopSession = { viewModel.stopDesktopSession() },
     )
 }

@@ -98,13 +98,13 @@ fun DesktopKeyboardBar(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(Color(0xFF000000)),
+            .background(Color(0xFF0E0E11)),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(1.dp)
-                .background(Color(0xFF1A1A1C)),
+                .background(Color(0xFF202026)),
         )
         Row(
             modifier = Modifier
@@ -195,16 +195,16 @@ private fun BarButton(
     onClick: () -> Unit,
 ) {
     val bg = when {
-        danger -> Color(0x2EFF453A)
+        danger -> Color(0x22EF4444)
         highlighted -> Color(0xFF0A84FF)
-        else -> Color(0xFF1C1C1F)
+        else -> Color(0xFF222226)
     }
     val fg = when {
-        danger -> Color(0xFFFF453A)
+        danger -> Color(0xFFEF4444)
         highlighted -> Color.White
-        else -> Color(0xFFF2F2F7)
+        else -> Color(0xFFFFFFFF)
     }
-    val shape = RoundedCornerShape(9.dp)
+    val shape = RoundedCornerShape(10.dp)
     Box(
         modifier = Modifier
             .height(34.dp)

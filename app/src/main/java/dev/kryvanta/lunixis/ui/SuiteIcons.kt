@@ -1,5 +1,7 @@
 // Lunixis. SPDX-License-Identifier: AGPL-3.0-or-later
-package dev.kryvanta.lunixis
+package dev.kryvanta.lunixis.ui
+
+import dev.kryvanta.lunixis.*
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
@@ -20,7 +22,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 @Composable
-fun UefiMarkIcon(
+fun SuiteBrandIcon(
     modifier: Modifier = Modifier,
     size: Dp = 24.dp,
 ) {
@@ -29,7 +31,7 @@ fun UefiMarkIcon(
         val cell = (this.size.width - gap) / 2f
         val r = CornerRadius(cell * 0.28f, cell * 0.28f)
         drawRoundRect(
-            color = Color(0xFF0A84FF),
+            color = SuiteColors.Accent,
             topLeft = Offset(0f, 0f),
             size = Size(cell, cell),
             cornerRadius = r,
@@ -352,6 +354,74 @@ fun TrashIcon(
         }
         drawPath(
             body,
+            color = tint,
+            style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+    }
+}
+
+@Composable
+fun SlidersIcon(
+    tint: Color,
+    modifier: Modifier = Modifier,
+    size: Dp = 18.dp,
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val stroke = 1.7.dp.toPx()
+        val w = this.size.width
+        val h = this.size.height
+        val ys = floatArrayOf(h * 0.25f, h * 0.50f, h * 0.75f)
+        val kx = floatArrayOf(w * 0.62f, w * 0.34f, w * 0.68f)
+        val r = h * 0.08f
+        for (i in 0..2) {
+            drawLine(
+                color = tint,
+                start = Offset(w * 0.14f, ys[i]),
+                end = Offset(w * 0.86f, ys[i]),
+                strokeWidth = stroke,
+                cap = StrokeCap.Round,
+            )
+            drawCircle(
+                color = tint,
+                radius = r,
+                center = Offset(kx[i], ys[i]),
+            )
+        }
+    }
+}
+
+@Composable
+fun DownloadCircleIcon(
+    tint: Color,
+    modifier: Modifier = Modifier,
+    size: Dp = 20.dp,
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val stroke = 1.75.dp.toPx()
+        val w = this.size.width
+        val h = this.size.height
+        val cx = w / 2f
+        val cy = h / 2f
+        drawCircle(
+            color = tint,
+            radius = minOf(w, h) * 0.375f,
+            center = Offset(cx, cy),
+            style = Stroke(width = stroke),
+        )
+        drawLine(
+            color = tint,
+            start = Offset(cx, h * 0.31f),
+            end = Offset(cx, h * 0.65f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+        val arrow = Path().apply {
+            moveTo(w * 0.35f, h * 0.52f)
+            lineTo(cx, h * 0.67f)
+            lineTo(w * 0.65f, h * 0.52f)
+        }
+        drawPath(
+            arrow,
             color = tint,
             style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
         )

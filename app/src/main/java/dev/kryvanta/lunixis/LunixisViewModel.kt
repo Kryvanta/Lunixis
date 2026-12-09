@@ -45,8 +45,8 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 enum class LunixisScreen {
-    BOOT_MANAGER,
-    UEFI_SETUP,
+    MACHINES,
+    CONFIG,
     BOOT_PROGRESS,
     TERMINAL,
     DESKTOP,
@@ -122,7 +122,7 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
     private val _backupsList = MutableStateFlow(distroRepo.listBackups())
     val backupsList: StateFlow<List<RootfsBackupInfo>> = _backupsList.asStateFlow()
 
-    private val _activeScreen = MutableStateFlow(LunixisScreen.BOOT_MANAGER)
+    private val _activeScreen = MutableStateFlow(LunixisScreen.MACHINES)
     val activeScreen: StateFlow<LunixisScreen> = _activeScreen.asStateFlow()
 
     private val _hardwareInfo = MutableStateFlow(DeviceProbe.readHardwareInfo(application))
@@ -511,14 +511,14 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
         job.start()
     }
 
-    fun openUefiSetup() {
+    fun openConfig() {
         refreshSystemInfo(scanStorage = false)
         refreshShizukuAndPhantom()
-        _activeScreen.value = LunixisScreen.UEFI_SETUP
+        _activeScreen.value = LunixisScreen.CONFIG
     }
 
-    fun closeUefiSetup() {
-        _activeScreen.value = LunixisScreen.BOOT_MANAGER
+    fun closeConfig() {
+        _activeScreen.value = LunixisScreen.MACHINES
     }
 
     fun quickSelectDistro(distroId: String) {
@@ -834,7 +834,7 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
         cancelBoot.set(true)
         bootJob?.cancel()
         timerJob?.cancel()
-        _activeScreen.value = LunixisScreen.BOOT_MANAGER
+        _activeScreen.value = LunixisScreen.MACHINES
         refreshSystemInfo(scanStorage = false)
     }
 
@@ -928,16 +928,16 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
 
     fun closeTerminalScreen() {
         refreshSystemInfo(scanStorage = false)
-        _activeScreen.value = LunixisScreen.BOOT_MANAGER
+        _activeScreen.value = LunixisScreen.MACHINES
     }
 
     fun returnToDesktopScreen() {
         _activeScreen.value = LunixisScreen.DESKTOP
     }
 
-    fun showBootManagerScreen() {
+    fun showMachinesScreen() {
         refreshSystemInfo(scanStorage = false)
-        _activeScreen.value = LunixisScreen.BOOT_MANAGER
+        _activeScreen.value = LunixisScreen.MACHINES
     }
 
     fun togglePointerMode() {
@@ -960,7 +960,7 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
             _headlessRunning.value = false
             _desktopStatus.value = null
             if (_activeScreen.value == LunixisScreen.DESKTOP) {
-                _activeScreen.value = LunixisScreen.BOOT_MANAGER
+                _activeScreen.value = LunixisScreen.MACHINES
             }
             refreshSystemInfo(scanStorage = false)
         } finally {

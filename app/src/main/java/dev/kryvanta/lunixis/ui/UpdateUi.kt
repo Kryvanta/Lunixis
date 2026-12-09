@@ -1,5 +1,7 @@
 // Lunixis. SPDX-License-Identifier: AGPL-3.0-or-later
-package dev.kryvanta.lunixis
+package dev.kryvanta.lunixis.ui
+
+import dev.kryvanta.lunixis.*
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -40,7 +42,7 @@ fun LunixisUpdateBanner() {
     val release = available ?: return
     if (dismissed == release.version) return
 
-    UefiCard(cornerRadius = DeskRadius.Card, padding = 12.dp) {
+    SuiteCard(cornerRadius = SuiteRadius.Card, padding = 12.dp) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -49,34 +51,34 @@ fun LunixisUpdateBanner() {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = stringResource(R.string.update_available, release.version),
-                    color = UefiColors.TextPrimary,
+                    color = SuiteColors.TextPrimary,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
                 Text(
                     text = updateStepText(step)
                         ?: stringResource(R.string.update_banner_detail, LunixisUpdateChecker.current),
-                    color = UefiColors.TextMuted,
+                    color = SuiteColors.TextMuted,
                     fontSize = 12.sp,
                 )
             }
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(999.dp))
-                    .background(if (step == null) UefiColors.Accent else UefiColors.SurfaceInteractive)
+                    .background(if (step == null) SuiteColors.Accent else SuiteColors.SurfaceInteractive)
                     .clickable(enabled = step == null) { LunixisUpdateChecker.download(context) }
                     .padding(horizontal = 12.dp, vertical = 6.dp),
             ) {
                 Text(
                     text = stringResource(R.string.update_action),
-                    color = if (step == null) UefiColors.OnAccent else UefiColors.TextMuted,
+                    color = if (step == null) SuiteColors.OnAccent else SuiteColors.TextMuted,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
             }
             Text(
                 text = "x",
-                color = UefiColors.TextMuted,
+                color = SuiteColors.TextMuted,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,
                 modifier = Modifier
@@ -100,13 +102,13 @@ fun LunixisUpdateCard(
     val available by LunixisUpdateChecker.available.collectAsState()
     val step by LunixisUpdateChecker.step.collectAsState()
 
-    UefiSectionLabel(stringResource(R.string.sec_updates))
-    UefiCard(cornerRadius = DeskRadius.Card, padding = 12.dp) {
+    SuiteSectionLabel(stringResource(R.string.sec_updates))
+    SuiteCard(cornerRadius = SuiteRadius.Card, padding = 12.dp) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             InfoLine("Lunixis", "v${LunixisUpdateChecker.current}")
-            UefiDivider()
+            SuiteDivider()
             available?.let { r ->
-                UefiPrimaryButton(
+                SuitePrimaryButton(
                     text = updateStepText(step) ?: stringResource(R.string.update_install, r.version),
                     onClick = {
                         onFocus("update_download")
@@ -115,7 +117,7 @@ fun LunixisUpdateCard(
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
-            UefiSettingRow(
+            SuiteSettingRow(
                 title = stringResource(R.string.setting_check_updates),
                 subtitle = if (checking) stringResource(R.string.update_checking) else result,
                 selected = selectedKey == "check_updates",
@@ -123,9 +125,9 @@ fun LunixisUpdateCard(
                     onFocus("check_updates")
                     if (!checking) LunixisUpdateChecker.check(context, userAsked = true)
                 },
-                control = { ChevronRightIcon(tint = UefiColors.Accent, size = 16.dp) },
+                control = { ChevronRightIcon(tint = SuiteColors.Accent, size = 16.dp) },
             )
-            UefiSettingRow(
+            SuiteSettingRow(
                 title = stringResource(R.string.setting_auto_updates),
                 subtitle = stringResource(R.string.opt_auto_updates_sub),
                 selected = selectedKey == "auto_updates",
@@ -134,7 +136,7 @@ fun LunixisUpdateCard(
                     LunixisUpdateChecker.setAutomatic(context, !auto)
                 },
                 control = {
-                    UefiToggle(auto) {
+                    SuiteToggle(auto) {
                         onFocus("auto_updates")
                         LunixisUpdateChecker.setAutomatic(context, it)
                     }

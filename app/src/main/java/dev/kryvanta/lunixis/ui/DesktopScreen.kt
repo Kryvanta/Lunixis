@@ -1,5 +1,7 @@
 // Lunixis. SPDX-License-Identifier: AGPL-3.0-or-later
-package dev.kryvanta.lunixis
+package dev.kryvanta.lunixis.ui
+
+import dev.kryvanta.lunixis.*
 
 import android.annotation.SuppressLint
 import android.content.Context
@@ -421,9 +423,9 @@ fun DesktopScreen(
 
             if (hudText != null && x11State is X11State.Running) {
                 val hudColor = when (hudThermalState) {
-                    ThermalState.HOT -> UefiColors.Error
-                    ThermalState.WARM -> UefiColors.Warn
-                    ThermalState.NORMAL -> UefiColors.Success
+                    ThermalState.HOT -> SuiteColors.Error
+                    ThermalState.WARM -> SuiteColors.Warn
+                    ThermalState.NORMAL -> SuiteColors.Success
                 }
                 Text(
                     text = hudText ?: "",
@@ -433,9 +435,9 @@ fun DesktopScreen(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(8.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(Color(0xBB000000))
-                        .border(1.dp, UefiColors.Border, RoundedCornerShape(6.dp))
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(SuiteColors.Surface)
+                        .border(1.dp, SuiteColors.Border, RoundedCornerShape(8.dp))
                         .padding(horizontal = 8.dp, vertical = 4.dp),
                 )
             }
@@ -444,28 +446,28 @@ fun DesktopScreen(
                 Column(
                     modifier = Modifier
                         .align(Alignment.Center)
-                        .clip(RoundedCornerShape(DeskRadius.Card))
-                        .background(UefiColors.Surface.copy(alpha = 0.96f))
-                        .border(1.dp, UefiColors.Border, RoundedCornerShape(DeskRadius.Card))
+                        .clip(RoundedCornerShape(SuiteRadius.Card))
+                        .background(SuiteColors.Surface)
+                        .border(1.dp, SuiteColors.Border, RoundedCornerShape(SuiteRadius.Card))
                         .padding(horizontal = 24.dp, vertical = 20.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
                         text = stringResource(R.string.web_stream_active_title),
-                        color = UefiColors.TextPrimary,
+                        color = SuiteColors.TextPrimary,
                         style = MaterialTheme.typography.titleMedium,
                     )
                     Text(
                         text = stringResource(R.string.web_stream_active_desc),
-                        color = UefiColors.TextMuted,
+                        color = SuiteColors.TextMuted,
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(top = 8.dp),
                     )
                     Box(
                         modifier = Modifier
                             .padding(top = 16.dp)
-                            .clip(RoundedCornerShape(DeskRadius.Control))
-                            .background(UefiColors.Accent)
+                            .clip(RoundedCornerShape(SuiteRadius.Control))
+                            .background(SuiteColors.Accent)
                             .clickable(onClick = onStopWebStream)
                             .padding(horizontal = 16.dp, vertical = 10.dp),
                     ) {
@@ -482,21 +484,21 @@ fun DesktopScreen(
                 Column(
                     modifier = Modifier
                         .align(Alignment.Center)
-                        .clip(RoundedCornerShape(DeskRadius.Card))
-                        .background(UefiColors.Surface.copy(alpha = 0.94f))
-                        .border(1.dp, UefiColors.Border, RoundedCornerShape(DeskRadius.Card))
+                        .clip(RoundedCornerShape(SuiteRadius.Card))
+                        .background(SuiteColors.Surface.copy(alpha = 0.94f))
+                        .border(1.dp, SuiteColors.Border, RoundedCornerShape(SuiteRadius.Card))
                         .padding(horizontal = 24.dp, vertical = 20.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     if (x11State is X11State.Starting) {
-                        CircularProgressIndicator(color = UefiColors.Accent)
+                        CircularProgressIndicator(color = SuiteColors.Accent)
                     }
                     Text(
                         text = statusMessage ?: when (x11State) {
                             is X11State.Error -> x11State.message
                             else -> stringResource(R.string.desktop_starting)
                         },
-                        color = UefiColors.TextPrimary,
+                        color = SuiteColors.TextPrimary,
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.padding(top = 12.dp),
                     )
@@ -507,8 +509,8 @@ fun DesktopScreen(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(DeskRadius.Control))
-                                    .background(UefiColors.Accent)
+                                    .clip(RoundedCornerShape(SuiteRadius.Control))
+                                    .background(SuiteColors.Accent)
                                     .clickable(onClick = onOpenTerminal)
                                     .padding(horizontal = 16.dp, vertical = 8.dp),
                             ) {
@@ -520,15 +522,15 @@ fun DesktopScreen(
                             }
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(DeskRadius.Control))
-                                    .background(UefiColors.SurfaceElevated)
-                                    .border(1.dp, UefiColors.BorderMedium, RoundedCornerShape(DeskRadius.Control))
+                                    .clip(RoundedCornerShape(SuiteRadius.Control))
+                                    .background(SuiteColors.SurfaceElevated)
+                                    .border(1.dp, SuiteColors.BorderMedium, RoundedCornerShape(SuiteRadius.Control))
                                     .clickable(onClick = onStopSession)
                                     .padding(horizontal = 16.dp, vertical = 8.dp),
                             ) {
                                 Text(
                                     text = stringResource(R.string.back_home),
-                                    color = UefiColors.TextPrimary,
+                                    color = SuiteColors.TextPrimary,
                                     style = MaterialTheme.typography.labelLarge,
                                 )
                             }
@@ -665,16 +667,16 @@ private fun ExternalTrackpadPanel(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(UefiColors.Bg)
+            .background(SuiteColors.Bg)
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(DeskRadius.Control))
-                .background(UefiColors.Surface)
-                .border(1.dp, UefiColors.Border, RoundedCornerShape(DeskRadius.Control))
+                .clip(RoundedCornerShape(SuiteRadius.Control))
+                .background(SuiteColors.Surface)
+                .border(1.dp, SuiteColors.Border, RoundedCornerShape(SuiteRadius.Control))
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -683,12 +685,12 @@ private fun ExternalTrackpadPanel(
                 modifier = Modifier
                     .size(8.dp)
                     .clip(CircleShape)
-                    .background(UefiColors.Success),
+                    .background(SuiteColors.Success),
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "${ext.name} (${ext.width}x${ext.height})",
-                    color = UefiColors.Accent,
+                    color = SuiteColors.Accent,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 12.sp,
                     maxLines = 1,
@@ -696,7 +698,7 @@ private fun ExternalTrackpadPanel(
                 )
                 Text(
                     text = stringResource(R.string.trackpad_mode_badge),
-                    color = UefiColors.TextMuted,
+                    color = SuiteColors.TextMuted,
                     fontSize = 11.sp,
                     maxLines = 1,
                 )
@@ -704,14 +706,14 @@ private fun ExternalTrackpadPanel(
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
-                    .background(UefiColors.SurfaceElevated)
-                    .border(1.dp, UefiColors.BorderMedium, RoundedCornerShape(8.dp))
+                    .background(SuiteColors.SurfaceElevated)
+                    .border(1.dp, SuiteColors.BorderMedium, RoundedCornerShape(8.dp))
                     .clickable(onClick = onToggleKeyboard)
                     .padding(horizontal = 10.dp, vertical = 6.dp),
             ) {
                 Text(
                     text = stringResource(R.string.bar_keyboard),
-                    color = UefiColors.TextPrimary,
+                    color = SuiteColors.TextPrimary,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium,
                 )
@@ -719,14 +721,14 @@ private fun ExternalTrackpadPanel(
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
-                    .background(UefiColors.SurfaceSelected)
-                    .border(1.dp, UefiColors.Accent.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                    .background(SuiteColors.SurfaceSelected)
+                    .border(1.dp, SuiteColors.Accent.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
                     .clickable(onClick = onSwitchToPhoneScreen)
                     .padding(horizontal = 10.dp, vertical = 6.dp),
             ) {
                 Text(
                     text = stringResource(R.string.trackpad_use_phone_screen),
-                    color = UefiColors.Accent,
+                    color = SuiteColors.Accent,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium,
                 )
@@ -738,8 +740,8 @@ private fun ExternalTrackpadPanel(
                 .weight(1f)
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(16.dp))
-                .background(UefiColors.Surface)
-                .border(1.dp, UefiColors.BorderMedium, RoundedCornerShape(16.dp)),
+                .background(SuiteColors.Surface)
+                .border(1.dp, SuiteColors.BorderMedium, RoundedCornerShape(16.dp)),
         ) {
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
@@ -757,7 +759,7 @@ private fun ExternalTrackpadPanel(
 
             Text(
                 text = stringResource(R.string.external_trackpad_gestures),
-                color = UefiColors.TextSubtle,
+                color = SuiteColors.TextSubtle,
                 fontSize = 11.sp,
                 textAlign = TextAlign.Center,
                 modifier = Modifier
@@ -814,10 +816,10 @@ private fun TrackpadMouseButton(
         modifier = modifier
             .height(54.dp)
             .clip(shape)
-            .background(if (pressed) UefiColors.SurfaceSelected else UefiColors.SurfaceElevated)
+            .background(if (pressed) SuiteColors.SurfaceSelected else SuiteColors.SurfaceElevated)
             .border(
                 width = 1.dp,
-                color = if (pressed) UefiColors.Accent else UefiColors.BorderMedium,
+                color = if (pressed) SuiteColors.Accent else SuiteColors.BorderMedium,
                 shape = shape,
             )
             .pointerInput(Unit) {
@@ -836,7 +838,7 @@ private fun TrackpadMouseButton(
     ) {
         Text(
             text = label,
-            color = if (pressed) UefiColors.Accent else UefiColors.TextPrimary,
+            color = if (pressed) SuiteColors.Accent else SuiteColors.TextPrimary,
             fontSize = 13.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,

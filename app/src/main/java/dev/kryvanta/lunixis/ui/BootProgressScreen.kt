@@ -1,5 +1,7 @@
 // Lunixis. SPDX-License-Identifier: AGPL-3.0-or-later
-package dev.kryvanta.lunixis
+package dev.kryvanta.lunixis.ui
+
+import dev.kryvanta.lunixis.*
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -46,10 +48,10 @@ fun BootProgressScreen(
     onRetry: () -> Unit,
 ) {
     val (displayLabel, dotColor) = when (x11State) {
-        is X11State.Running -> "display: RUNNING (X11 :0)" to UefiColors.Success
-        is X11State.Starting -> "display: CONNECTING... (X11 :0)" to UefiColors.Warn
-        is X11State.Error -> "display: ERROR (${x11State.message})" to UefiColors.Error
-        is X11State.Stopped -> "display: STANDBY" to UefiColors.TextMuted
+        is X11State.Running -> "display: RUNNING (X11 :0)" to SuiteColors.Success
+        is X11State.Starting -> "display: CONNECTING... (X11 :0)" to SuiteColors.Warn
+        is X11State.Error -> "display: ERROR (${x11State.message})" to SuiteColors.Error
+        is X11State.Stopped -> "display: STANDBY" to SuiteColors.TextMuted
     }
 
     val title = when (state.target) {
@@ -57,7 +59,7 @@ fun BootProgressScreen(
         BootTarget.TERMINAL -> stringResource(R.string.starting_terminal)
     }
 
-    UefiBackdrop {
+    SuiteBackdrop {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -75,8 +77,8 @@ fun BootProgressScreen(
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(999.dp))
-                        .background(UefiColors.Surface)
-                        .border(1.dp, UefiColors.Border, RoundedCornerShape(999.dp))
+                        .background(SuiteColors.Surface)
+                        .border(1.dp, SuiteColors.Border, RoundedCornerShape(999.dp))
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                 ) {
                     Box(
@@ -99,13 +101,13 @@ fun BootProgressScreen(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
-                        .background(UefiColors.SurfaceElevated)
+                        .background(SuiteColors.SurfaceElevated)
                         .clickable(onClick = onCancelOrBack)
                         .padding(horizontal = 14.dp, vertical = 7.dp),
                 ) {
                     Text(
                         text = stringResource(R.string.btn_cancel),
-                        color = UefiColors.TextPrimary,
+                        color = SuiteColors.TextPrimary,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
                     )
@@ -119,10 +121,10 @@ fun BootProgressScreen(
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                UefiCard(cornerRadius = DeskRadius.Card, padding = 20.dp) {
+                SuiteCard(cornerRadius = SuiteRadius.Card, padding = 20.dp) {
                     Text(
                         text = title,
-                        color = UefiColors.TextPrimary,
+                        color = SuiteColors.TextPrimary,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
                     )
@@ -134,8 +136,8 @@ fun BootProgressScreen(
                             .fillMaxWidth()
                             .height(6.dp)
                             .clip(RoundedCornerShape(3.dp)),
-                        color = if (state.errorMessage != null) UefiColors.Error else UefiColors.Accent,
-                        trackColor = UefiColors.SurfaceInteractive,
+                        color = if (state.errorMessage != null) SuiteColors.Error else SuiteColors.Accent,
+                        trackColor = SuiteColors.SurfaceInteractive,
                     )
 
                     Spacer(modifier = Modifier.height(16.dp))
@@ -148,10 +150,10 @@ fun BootProgressScreen(
                                 Text(
                                     text = step.label,
                                     color = when (step.status) {
-                                        BootStepStatus.ACTIVE -> UefiColors.TextPrimary
-                                        BootStepStatus.DONE -> UefiColors.TextMuted
-                                        BootStepStatus.ERROR -> UefiColors.Error
-                                        BootStepStatus.PENDING -> UefiColors.TextSubtle
+                                        BootStepStatus.ACTIVE -> SuiteColors.TextPrimary
+                                        BootStepStatus.DONE -> SuiteColors.TextMuted
+                                        BootStepStatus.ERROR -> SuiteColors.Error
+                                        BootStepStatus.PENDING -> SuiteColors.TextSubtle
                                     },
                                     fontSize = 14.sp,
                                     fontWeight = if (step.status == BootStepStatus.ACTIVE) FontWeight.SemiBold else FontWeight.Normal,
@@ -163,7 +165,7 @@ fun BootProgressScreen(
                     Spacer(modifier = Modifier.height(16.dp))
                     Text(
                         text = "${state.statusDetail} - ${state.elapsedSeconds} s",
-                        color = if (state.errorMessage != null) UefiColors.Error else UefiColors.TextMuted,
+                        color = if (state.errorMessage != null) SuiteColors.Error else SuiteColors.TextMuted,
                         fontFamily = FontFamily.Monospace,
                         style = TextStyle(fontFeatureSettings = "tnum"),
                         fontSize = 12.sp,
@@ -180,15 +182,15 @@ fun BootProgressScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(124.dp)
-                                .clip(RoundedCornerShape(DeskRadius.Control))
-                                .background(UefiColors.Bg)
-                                .border(1.dp, UefiColors.Border, RoundedCornerShape(DeskRadius.Control))
+                                .clip(RoundedCornerShape(SuiteRadius.Control))
+                                .background(SuiteColors.Bg)
+                                .border(1.dp, SuiteColors.Border, RoundedCornerShape(SuiteRadius.Control))
                                 .verticalScroll(logScrollState)
                                 .padding(12.dp),
                         ) {
                             Text(
                                 text = logText,
-                                color = UefiColors.TextMuted,
+                                color = SuiteColors.TextMuted,
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 11.sp,
                                 lineHeight = 15.sp,
@@ -199,12 +201,12 @@ fun BootProgressScreen(
                     if (state.errorMessage != null) {
                         Spacer(modifier = Modifier.height(16.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            UefiSecondaryButton(
+                            SuiteSecondaryButton(
                                 text = stringResource(R.string.back_home),
                                 onClick = onCancelOrBack,
                                 modifier = Modifier.weight(1f),
                             )
-                            UefiPrimaryButton(
+                            SuitePrimaryButton(
                                 text = stringResource(R.string.btn_retry),
                                 trailingPlayIcon = true,
                                 onClick = onRetry,
@@ -215,7 +217,7 @@ fun BootProgressScreen(
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
                             text = stringResource(R.string.keep_open_notice),
-                            color = UefiColors.TextSubtle,
+                            color = SuiteColors.TextSubtle,
                             fontSize = 12.sp,
                         )
                     }
@@ -233,7 +235,7 @@ private fun StepIndicator(status: BootStepStatus) {
                 modifier = Modifier
                     .size(20.dp)
                     .clip(CircleShape)
-                    .background(UefiColors.Success),
+                    .background(SuiteColors.Success),
                 contentAlignment = Alignment.Center,
             ) {
                 CheckIcon(tint = Color.Black, size = 11.dp)
@@ -243,7 +245,7 @@ private fun StepIndicator(status: BootStepStatus) {
             CircularProgressIndicator(
                 modifier = Modifier.size(20.dp),
                 strokeWidth = 2.dp,
-                color = UefiColors.Accent,
+                color = SuiteColors.Accent,
             )
         }
         BootStepStatus.ERROR -> {
@@ -251,7 +253,7 @@ private fun StepIndicator(status: BootStepStatus) {
                 modifier = Modifier
                     .size(20.dp)
                     .clip(CircleShape)
-                    .background(UefiColors.Error),
+                    .background(SuiteColors.Error),
                 contentAlignment = Alignment.Center,
             ) {
                 AlertIcon(tint = Color.White, size = 12.dp)
@@ -262,7 +264,7 @@ private fun StepIndicator(status: BootStepStatus) {
                 modifier = Modifier
                     .size(20.dp)
                     .clip(CircleShape)
-                    .border(1.5.dp, UefiColors.Border, CircleShape),
+                    .border(1.5.dp, SuiteColors.Border, CircleShape),
             )
         }
     }

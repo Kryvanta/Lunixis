@@ -180,4 +180,13 @@
     <string name="crash_copy">Sao chép lỗi</string>
     <string name="btn_report_bug">Báo bug trên GitHub</string>
     <string name="hub_qr_hint">Quét bằng camera điện thoại hoặc laptop để mở hub</string>
+    <string name="tab_machines">Máy ảo</string>
+    <string name="tab_get_os">Tải OS</string>
+    <string name="tab_config">Cấu hình</string>
+    <string name="seg_distros">Bản phân phối</string>
+    <string name="seg_desktop">Môi trường</string>
+    <string name="seg_apps">Ứng dụng</string>
+    <string name="seg_system">Hệ thống</string>
+    <string name="seg_storage">Lưu trữ</string>
+    <string name="seg_tools">Công cụ</string>
 </resources>

@@ -1,5 +1,7 @@
 // Lunixis. SPDX-License-Identifier: AGPL-3.0-or-later
-package dev.kryvanta.lunixis
+package dev.kryvanta.lunixis.ui
+
+import dev.kryvanta.lunixis.*
 
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -9,11 +11,9 @@ import android.net.Uri
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -65,19 +64,15 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 
-private enum class SetupTab {
-    MAIN,
-    ADVANCED,
-    BOOT,
+private enum class ConfigSegment {
+    SYSTEM,
     STORAGE,
     TOOLS,
-    APPS,
-    SAVE_EXIT,
 }
 
 @Composable
-fun UefiSetupScreen(
-    initialSettings: LunixisSettings,
+fun ConfigScreen(
+    settings: LunixisSettings,
     installState: InstallState,
     hardwareInfo: DeviceHardwareInfo,
     storageStats: StorageStats,
@@ -92,17 +87,11 @@ fun UefiSetupScreen(
     toolTaskLog: String? = null,
     headlessRunning: Boolean = false,
     installedDistroIds: Set<String> = emptySet(),
-    installedPackageIds: Set<String> = emptySet(),
     latestBackupPath: String? = null,
     backupsList: List<RootfsBackupInfo> = emptyList(),
-    listeningPorts: List<ListeningPort> = emptyList(),
     homeFiles: List<LinuxFileEntry> = emptyList(),
     homeRelDir: String = "",
-    webHubUrl: String? = null,
-    webHubPin: String? = null,
-    onSaveAndExit: (LunixisSettings) -> Unit,
-    onSaveAndBoot: (LunixisSettings, BootTarget) -> Unit,
-    onDiscard: () -> Unit,
+    onSaveSettings: (LunixisSettings) -> Unit,
     onCleanCaches: () -> Unit,
     onDeleteRootfs: () -> Unit,
     onRefreshStorage: () -> Unit,
@@ -125,18 +114,12 @@ fun UefiSetupScreen(
     onRunGpuDiagnostics: (LunixisSettings) -> Unit = {},
     onInstallAudioTools: (LunixisSettings) -> Unit = {},
     onInstallVietnameseFonts: (LunixisSettings) -> Unit = {},
-    onStartSshServer: (LunixisSettings) -> Unit = {},
     onToggleHeadless: (LunixisSettings) -> Unit = {},
-    onStartCodeServer: (LunixisSettings) -> Unit = {},
-    onInstallSoftwarePackage: (SoftwarePackage, LunixisSettings) -> Unit = { _, _ -> },
-    onRefreshPorts: () -> Unit = {},
-    onToggleWebHub: () -> Unit = {},
     onBuildDiagnosticReport: () -> String = { "" },
     onBuildSessionLogs: () -> String = { "" },
     onRequestStoragePermission: () -> Unit = {},
 ) {
-    var draft by remember(initialSettings) { mutableStateOf(initialSettings) }
-    var activeTab by remember { mutableStateOf(SetupTab.MAIN) }
+    var activeSegment by remember { mutableStateOf(ConfigSegment.SYSTEM) }
     var selectedKey by remember { mutableStateOf("recommended") }
     var showConfirmDelete by remember { mutableStateOf(false) }
     var pendingDeleteFile by remember { mutableStateOf<LinuxFileEntry?>(null) }
@@ -145,207 +128,158 @@ fun UefiSetupScreen(
     var sessionLogsDialogText by remember { mutableStateOf<String?>(null) }
     val rootContext = LocalContext.current
 
-    LaunchedEffect(activeTab) {
-        if (activeTab == SetupTab.STORAGE) {
+    LaunchedEffect(activeSegment) {
+        if (activeSegment == ConfigSegment.STORAGE) {
             if (!storageStats.isCalculated && !storageScanning) {
                 onRefreshStorage()
             }
             onRefreshHomeFiles()
-        } else if (activeTab == SetupTab.APPS) {
-            onRefreshPorts()
         }
     }
 
-    val dateStr = remember {
-        SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date())
-    }
-
-    UefiBackdrop {
-        Column(
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.tab_config),
+            color = SuiteColors.TextPrimary,
+            fontSize = 24.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = (-0.3).sp,
             modifier = Modifier
                 .fillMaxWidth()
-                .systemBarsPadding(),
-        ) {
-            UefiTopBar(
-                title = stringResource(R.string.btn_uefi_setup),
-                rightText = dateStr,
-            )
+                .padding(bottom = 2.dp),
+        )
 
-            SetupTabRow(
-                activeTab = activeTab,
-                onSelect = { activeTab = it },
-            )
+        SuiteSegmentedBar(
+            options = listOf(
+                ConfigSegment.SYSTEM to stringResource(R.string.seg_system),
+                ConfigSegment.STORAGE to stringResource(R.string.seg_storage),
+                ConfigSegment.TOOLS to stringResource(R.string.seg_tools),
+            ),
+            selected = activeSegment,
+            onSelected = { activeSegment = it },
+        )
 
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                when (activeTab) {
-                    SetupTab.MAIN -> MainTabContent(
-                        draft = draft,
-                        hardwareInfo = hardwareInfo,
-                        installedDistroIds = installedDistroIds,
-                        selectedKey = selectedKey,
-                        onFocus = { selectedKey = it },
-                        onUpdate = { draft = it },
-                        onApplyRecommended = {
-                            selectedKey = "recommended"
-                            draft = LunixisSettings.recommended().copy(lastBootTarget = draft.lastBootTarget)
-                        },
-                    )
-                    SetupTab.ADVANCED -> AdvancedTabContent(
-                        draft = draft,
-                        selectedKey = selectedKey,
-                        onFocus = { selectedKey = it },
-                        onUpdate = { draft = it },
-                    )
-                    SetupTab.BOOT -> BootTabContent(
-                        draft = draft,
-                        selectedKey = selectedKey,
-                        onFocus = { selectedKey = it },
-                        onUpdate = { draft = it },
-                    )
-                    SetupTab.STORAGE -> StorageTabContent(
-                        activeDistroName = DistroCatalog.byId(initialSettings.selectedDistroId).displayName,
-                        activeDesktopEnv = draft.desktopEnvironment,
-                        installState = installState,
-                        storageStats = storageStats,
-                        storageScanning = storageScanning,
-                        latestBackupPath = latestBackupPath,
-                        backupsList = backupsList,
-                        toolTaskRunning = toolTaskRunning,
-                        homeFiles = homeFiles,
-                        homeRelDir = homeRelDir,
-                        selectedKey = selectedKey,
-                        onFocus = { selectedKey = it },
-                        onRefresh = {
-                            selectedKey = "storage_refresh"
-                            onRefreshStorage()
-                            onRefreshHomeFiles()
-                        },
-                        onVerifyIntegrity = {
-                            selectedKey = "storage_verify"
-                            onVerifyRootfsIntegrity(draft.desktopEnvironment)
-                        },
-                        onCleanCaches = {
-                            selectedKey = "storage_clean"
-                            onCleanCaches()
-                        },
-                        onBackupRootfs = {
-                            selectedKey = "storage_backup"
-                            onBackupRootfs()
-                        },
-                        onRestoreBackup = {
-                            selectedKey = "storage_restore"
-                            onRestoreBackup()
-                        },
-                        onRestoreBackupFile = { pendingRestoreBackup = it },
-                        onDeleteBackupFile = { pendingDeleteBackup = it },
-                        onImportCustomRootfs = {
-                            selectedKey = "storage_import"
-                            onImportCustomRootfs()
-                        },
-                        onImportFileToHome = onImportFileToHome,
-                        onOpenHomeDir = onOpenHomeDir,
-                        onNavigateHomeUp = onNavigateHomeUp,
-                        onExportHomeFile = onExportHomeFile,
-                        onDeleteHomeFile = { entry -> pendingDeleteFile = entry },
-                        onRequestDelete = {
-                            selectedKey = "storage_delete"
-                            showConfirmDelete = true
-                        },
-                    )
-                    SetupTab.TOOLS -> ToolsTabContent(
-                        draft = draft,
-                        hardwareInfo = hardwareInfo,
-                        mesaInstalled = mesaInstalled,
-                        shizukuState = shizukuState,
-                        privilegeTier = privilegeTier,
-                        phantomStatus = phantomStatus,
-                        gpuDiagRunning = gpuDiagRunning,
-                        gpuDiagOutput = gpuDiagOutput,
-                        toolTaskRunning = toolTaskRunning,
-                        toolTaskLog = toolTaskLog,
-                        headlessRunning = headlessRunning,
-                        selectedKey = selectedKey,
-                        onFocus = { selectedKey = it },
-                        onUpdate = { draft = it },
-                        onRefreshShizuku = onRefreshShizuku,
-                        onRequestShizukuPermission = onRequestShizukuPermission,
-                        onDisablePhantomKiller = onDisablePhantomKiller,
-                        onInstallGpuTools = { onInstallGpuTools(draft) },
-                        onRunGpuDiagnostics = { onRunGpuDiagnostics(draft) },
-                        onInstallAudioTools = { onInstallAudioTools(draft) },
-                        onInstallVietnameseFonts = { onInstallVietnameseFonts(draft) },
-                        onToggleHeadless = { onToggleHeadless(draft) },
-                        onBuildDiagnosticReport = onBuildDiagnosticReport,
-                        onShowSessionLogs = { sessionLogsDialogText = onBuildSessionLogs().ifBlank { "(No logs captured yet)" } },
-                        onRequestStoragePermission = onRequestStoragePermission,
-                    )
-                    SetupTab.APPS -> AppsTabContent(
-                        toolTaskRunning = toolTaskRunning,
-                        toolTaskLog = toolTaskLog,
-                        installedPackageIds = installedPackageIds,
-                        listeningPorts = listeningPorts,
-                        webHubUrl = webHubUrl,
-                        webHubPin = webHubPin,
-                        selectedKey = selectedKey,
-                        onFocus = { selectedKey = it },
-                        onStartSshServer = { onStartSshServer(draft) },
-                        onStartCodeServer = { onStartCodeServer(draft) },
-                        onInstallSoftwarePackage = { pkg -> onInstallSoftwarePackage(pkg, draft) },
-                        onRefreshPorts = onRefreshPorts,
-                        onToggleWebHub = onToggleWebHub,
-                    )
-                    SetupTab.SAVE_EXIT -> SaveExitTabContent(
-                        desktopEnv = draft.desktopEnvironment,
-                        selectedKey = selectedKey,
-                        onFocus = { selectedKey = it },
-                        onSaveAndExit = { onSaveAndExit(draft) },
-                        onDiscard = onDiscard,
-                        onLoadRecommended = {
-                            selectedKey = "recommended"
-                            draft = LunixisSettings.recommended().copy(lastBootTarget = draft.lastBootTarget)
-                        },
-                        onBootOverride = { target ->
-                            onSaveAndBoot(draft.copy(lastBootTarget = target), target)
-                        },
-                    )
-                }
-            }
-
-            UefiFooterBar {
-                UefiSecondaryButton(
-                    text = stringResource(R.string.btn_discard),
-                    contentPadding = PaddingValues(horizontal = 12.dp),
-                    onClick = onDiscard,
-                )
-                UefiSecondaryButton(
-                    text = stringResource(R.string.btn_save_exit),
-                    contentPadding = PaddingValues(horizontal = 12.dp),
-                    onClick = { onSaveAndExit(draft) },
-                )
-                UefiPrimaryButton(
-                    text = stringResource(R.string.btn_save_boot),
-                    trailingPlayIcon = true,
-                    onClick = {
-                        val target = draft.effectiveBootTarget()
-                        onSaveAndBoot(draft, target)
+        when (activeSegment) {
+            ConfigSegment.SYSTEM -> {
+                MainTabContent(
+                    draft = settings,
+                    hardwareInfo = hardwareInfo,
+                    installedDistroIds = installedDistroIds,
+                    selectedKey = selectedKey,
+                    includeDistroSelector = false,
+                    onFocus = { selectedKey = it },
+                    onUpdate = onSaveSettings,
+                    onApplyRecommended = {
+                        selectedKey = "recommended"
+                        onSaveSettings(LunixisSettings.recommended().copy(lastBootTarget = settings.lastBootTarget))
                     },
-                    modifier = Modifier.weight(1f),
+                )
+                AdvancedTabContent(
+                    draft = settings,
+                    selectedKey = selectedKey,
+                    onFocus = { selectedKey = it },
+                    onUpdate = onSaveSettings,
+                )
+                BootTabContent(
+                    draft = settings,
+                    selectedKey = selectedKey,
+                    onFocus = { selectedKey = it },
+                    onUpdate = onSaveSettings,
                 )
             }
+
+            ConfigSegment.STORAGE -> StorageTabContent(
+                activeDistroName = DistroCatalog.byId(settings.selectedDistroId).displayName,
+                activeDesktopEnv = settings.desktopEnvironment,
+                installState = installState,
+                storageStats = storageStats,
+                storageScanning = storageScanning,
+                latestBackupPath = latestBackupPath,
+                backupsList = backupsList,
+                toolTaskRunning = toolTaskRunning,
+                homeFiles = homeFiles,
+                homeRelDir = homeRelDir,
+                selectedKey = selectedKey,
+                onFocus = { selectedKey = it },
+                onRefresh = {
+                    selectedKey = "storage_refresh"
+                    onRefreshStorage()
+                    onRefreshHomeFiles()
+                },
+                onVerifyIntegrity = {
+                    selectedKey = "storage_verify"
+                    onVerifyRootfsIntegrity(settings.desktopEnvironment)
+                },
+                onCleanCaches = {
+                    selectedKey = "storage_clean"
+                    onCleanCaches()
+                },
+                onBackupRootfs = {
+                    selectedKey = "storage_backup"
+                    onBackupRootfs()
+                },
+                onRestoreBackup = {
+                    selectedKey = "storage_restore"
+                    onRestoreBackup()
+                },
+                onRestoreBackupFile = { pendingRestoreBackup = it },
+                onDeleteBackupFile = { pendingDeleteBackup = it },
+                onImportCustomRootfs = {
+                    selectedKey = "storage_import"
+                    onImportCustomRootfs()
+                },
+                onImportFileToHome = onImportFileToHome,
+                onOpenHomeDir = onOpenHomeDir,
+                onNavigateHomeUp = onNavigateHomeUp,
+                onExportHomeFile = onExportHomeFile,
+                onDeleteHomeFile = { entry -> pendingDeleteFile = entry },
+                onRequestDelete = {
+                    selectedKey = "storage_delete"
+                    showConfirmDelete = true
+                },
+            )
+
+            ConfigSegment.TOOLS -> ToolsTabContent(
+                draft = settings,
+                hardwareInfo = hardwareInfo,
+                mesaInstalled = mesaInstalled,
+                shizukuState = shizukuState,
+                privilegeTier = privilegeTier,
+                phantomStatus = phantomStatus,
+                gpuDiagRunning = gpuDiagRunning,
+                gpuDiagOutput = gpuDiagOutput,
+                toolTaskRunning = toolTaskRunning,
+                toolTaskLog = toolTaskLog,
+                headlessRunning = headlessRunning,
+                selectedKey = selectedKey,
+                onFocus = { selectedKey = it },
+                onUpdate = onSaveSettings,
+                onRefreshShizuku = onRefreshShizuku,
+                onRequestShizukuPermission = onRequestShizukuPermission,
+                onDisablePhantomKiller = onDisablePhantomKiller,
+                onInstallGpuTools = { onInstallGpuTools(settings) },
+                onRunGpuDiagnostics = { onRunGpuDiagnostics(settings) },
+                onInstallAudioTools = { onInstallAudioTools(settings) },
+                onInstallVietnameseFonts = { onInstallVietnameseFonts(settings) },
+                onToggleHeadless = { onToggleHeadless(settings) },
+                onBuildDiagnosticReport = onBuildDiagnosticReport,
+                onShowSessionLogs = { sessionLogsDialogText = onBuildSessionLogs().ifBlank { "(No logs captured yet)" } },
+                onRequestStoragePermission = onRequestStoragePermission,
+            )
         }
     }
 
     if (showConfirmDelete) {
         AlertDialog(
-            containerColor = UefiColors.SurfaceElevated,
-            titleContentColor = UefiColors.TextPrimary,
-            textContentColor = UefiColors.TextMuted,
+            containerColor = SuiteColors.SurfaceElevated,
+            titleContentColor = SuiteColors.TextPrimary,
+            textContentColor = SuiteColors.TextMuted,
             onDismissRequest = { showConfirmDelete = false },
             title = { Text(stringResource(R.string.confirm_reinstall_title), fontWeight = FontWeight.SemiBold) },
             text = { Text(stringResource(R.string.confirm_reinstall_msg)) },
@@ -356,12 +290,12 @@ fun UefiSetupScreen(
                         onDeleteRootfs()
                     },
                 ) {
-                    Text(stringResource(R.string.btn_confirm), color = UefiColors.Error)
+                    Text(stringResource(R.string.btn_confirm), color = SuiteColors.Error)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showConfirmDelete = false }) {
-                    Text(stringResource(R.string.btn_cancel), color = UefiColors.TextPrimary)
+                    Text(stringResource(R.string.btn_cancel), color = SuiteColors.TextPrimary)
                 }
             },
         )
@@ -370,9 +304,9 @@ fun UefiSetupScreen(
     val deleteEntry = pendingDeleteFile
     if (deleteEntry != null) {
         AlertDialog(
-            containerColor = UefiColors.SurfaceElevated,
-            titleContentColor = UefiColors.TextPrimary,
-            textContentColor = UefiColors.TextMuted,
+            containerColor = SuiteColors.SurfaceElevated,
+            titleContentColor = SuiteColors.TextPrimary,
+            textContentColor = SuiteColors.TextMuted,
             onDismissRequest = { pendingDeleteFile = null },
             title = { Text(stringResource(R.string.confirm_delete_file_title), fontWeight = FontWeight.SemiBold) },
             text = { Text(stringResource(R.string.confirm_delete_file_msg, deleteEntry.name)) },
@@ -383,12 +317,12 @@ fun UefiSetupScreen(
                         onDeleteHomeFile(deleteEntry)
                     },
                 ) {
-                    Text(stringResource(R.string.btn_confirm), color = UefiColors.Error)
+                    Text(stringResource(R.string.btn_confirm), color = SuiteColors.Error)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { pendingDeleteFile = null }) {
-                    Text(stringResource(R.string.btn_cancel), color = UefiColors.TextPrimary)
+                    Text(stringResource(R.string.btn_cancel), color = SuiteColors.TextPrimary)
                 }
             },
         )
@@ -397,9 +331,9 @@ fun UefiSetupScreen(
     val restoreBk = pendingRestoreBackup
     if (restoreBk != null) {
         AlertDialog(
-            containerColor = UefiColors.SurfaceElevated,
-            titleContentColor = UefiColors.TextPrimary,
-            textContentColor = UefiColors.TextMuted,
+            containerColor = SuiteColors.SurfaceElevated,
+            titleContentColor = SuiteColors.TextPrimary,
+            textContentColor = SuiteColors.TextMuted,
             onDismissRequest = { pendingRestoreBackup = null },
             title = { Text(stringResource(R.string.btn_restore_rootfs), fontWeight = FontWeight.SemiBold) },
             text = { Text(restoreBk.name) },
@@ -410,12 +344,12 @@ fun UefiSetupScreen(
                         onRestoreBackupFile(restoreBk)
                     },
                 ) {
-                    Text(stringResource(R.string.btn_confirm), color = UefiColors.Accent)
+                    Text(stringResource(R.string.btn_confirm), color = SuiteColors.Accent)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { pendingRestoreBackup = null }) {
-                    Text(stringResource(R.string.btn_cancel), color = UefiColors.TextPrimary)
+                    Text(stringResource(R.string.btn_cancel), color = SuiteColors.TextPrimary)
                 }
             },
         )
@@ -424,9 +358,9 @@ fun UefiSetupScreen(
     val deleteBk = pendingDeleteBackup
     if (deleteBk != null) {
         AlertDialog(
-            containerColor = UefiColors.SurfaceElevated,
-            titleContentColor = UefiColors.TextPrimary,
-            textContentColor = UefiColors.TextMuted,
+            containerColor = SuiteColors.SurfaceElevated,
+            titleContentColor = SuiteColors.TextPrimary,
+            textContentColor = SuiteColors.TextMuted,
             onDismissRequest = { pendingDeleteBackup = null },
             title = { Text(stringResource(R.string.confirm_delete_file_title), fontWeight = FontWeight.SemiBold) },
             text = { Text(deleteBk.name) },
@@ -437,12 +371,12 @@ fun UefiSetupScreen(
                         onDeleteBackupFile(deleteBk)
                     },
                 ) {
-                    Text(stringResource(R.string.btn_confirm), color = UefiColors.Error)
+                    Text(stringResource(R.string.btn_confirm), color = SuiteColors.Error)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { pendingDeleteBackup = null }) {
-                    Text(stringResource(R.string.btn_cancel), color = UefiColors.TextPrimary)
+                    Text(stringResource(R.string.btn_cancel), color = SuiteColors.TextPrimary)
                 }
             },
         )
@@ -451,9 +385,9 @@ fun UefiSetupScreen(
     val logsText = sessionLogsDialogText
     if (logsText != null) {
         AlertDialog(
-            containerColor = UefiColors.SurfaceElevated,
-            titleContentColor = UefiColors.TextPrimary,
-            textContentColor = UefiColors.TextMuted,
+            containerColor = SuiteColors.SurfaceElevated,
+            titleContentColor = SuiteColors.TextPrimary,
+            textContentColor = SuiteColors.TextMuted,
             onDismissRequest = { sessionLogsDialogText = null },
             title = { Text(stringResource(R.string.btn_view_session_logs), fontWeight = FontWeight.SemiBold) },
             text = {
@@ -472,58 +406,15 @@ fun UefiSetupScreen(
                         sessionLogsDialogText = null
                     },
                 ) {
-                    Text(stringResource(R.string.btn_copy_output), color = UefiColors.Accent)
+                    Text(stringResource(R.string.btn_copy_output), color = SuiteColors.Accent)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { sessionLogsDialogText = null }) {
-                    Text(stringResource(R.string.btn_cancel), color = UefiColors.TextPrimary)
+                    Text(stringResource(R.string.btn_cancel), color = SuiteColors.TextPrimary)
                 }
             },
         )
-    }
-}
-
-@Composable
-private fun SetupTabRow(
-    activeTab: SetupTab,
-    onSelect: (SetupTab) -> Unit,
-) {
-    val tabs = listOf(
-        SetupTab.MAIN to stringResource(R.string.tab_main),
-        SetupTab.ADVANCED to stringResource(R.string.tab_advanced),
-        SetupTab.BOOT to stringResource(R.string.tab_boot),
-        SetupTab.STORAGE to stringResource(R.string.tab_storage),
-        SetupTab.TOOLS to stringResource(R.string.tab_tools),
-        SetupTab.APPS to stringResource(R.string.tab_apps),
-        SetupTab.SAVE_EXIT to stringResource(R.string.tab_save_exit),
-    )
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp)
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        for ((tab, label) in tabs) {
-            val active = tab == activeTab
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(DeskRadius.Control))
-                    .background(if (active) UefiColors.Accent else UefiColors.SurfaceElevated)
-                    .clickable { onSelect(tab) }
-                    .padding(horizontal = 14.dp, vertical = 9.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = label,
-                    color = if (active) Color.White else UefiColors.TextMuted,
-                    fontSize = 13.sp,
-                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                    maxLines = 1,
-                )
-            }
-        }
     }
 }
 
@@ -533,27 +424,28 @@ private fun MainTabContent(
     hardwareInfo: DeviceHardwareInfo,
     installedDistroIds: Set<String>,
     selectedKey: String,
+    includeDistroSelector: Boolean = false,
     onFocus: (String) -> Unit,
     onUpdate: (LunixisSettings) -> Unit,
     onApplyRecommended: () -> Unit,
 ) {
-    UefiSectionLabel(stringResource(R.string.sec_quick_setup))
-    UefiCard(cornerRadius = DeskRadius.Card, padding = 12.dp) {
+    SuiteSectionLabel(stringResource(R.string.sec_quick_setup))
+    SuiteCard(cornerRadius = SuiteRadius.Card, padding = 12.dp) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            UefiSettingRow(
+            SuiteSettingRow(
                 title = stringResource(R.string.opt_recommended),
                 subtitle = "100% scale - Touchpad - PRoot tiêu chuẩn",
                 selected = selectedKey == "recommended",
                 onSelect = onApplyRecommended,
-                control = { ChevronRightIcon(tint = UefiColors.Accent, size = 16.dp) },
+                control = { ChevronRightIcon(tint = SuiteColors.Accent, size = 16.dp) },
             )
-            UefiSettingRow(
+            SuiteSettingRow(
                 title = stringResource(R.string.opt_display_scale),
                 subtitle = stringResource(R.string.opt_display_scale_sub),
                 selected = selectedKey == "scale",
                 onSelect = { onFocus("scale") },
                 control = {
-                    UefiStepper(
+                    SuiteStepper(
                         valueText = "${draft.displayScale}%",
                         canDecrement = draft.displayScale > 75,
                         canIncrement = draft.displayScale < 200,
@@ -568,13 +460,13 @@ private fun MainTabContent(
                     )
                 },
             )
-            UefiSettingRow(
+            SuiteSettingRow(
                 title = stringResource(R.string.opt_resolution),
                 subtitle = stringResource(R.string.help_resolution),
                 selected = selectedKey == "resolution",
                 onSelect = { onFocus("resolution") },
                 control = {
-                    UefiSegmentedControl(
+                    SuiteSegmentedControl(
                         options = listOf(
                             ResolutionMode.SCALED to "Auto",
                             ResolutionMode.EXACT_720P to "720p",
@@ -588,12 +480,12 @@ private fun MainTabContent(
                     )
                 },
             )
-            UefiSettingRow(
+            SuiteSettingRow(
                 title = stringResource(R.string.opt_pointer_mode),
                 selected = selectedKey == "pointer",
                 onSelect = { onFocus("pointer") },
                 control = {
-                    UefiSegmentedControl(
+                    SuiteSegmentedControl(
                         options = listOf(
                             PointerMode.TOUCHPAD to stringResource(R.string.bar_touchpad),
                             PointerMode.DIRECT_TOUCH to stringResource(R.string.bar_direct_touch),
@@ -606,12 +498,12 @@ private fun MainTabContent(
                     )
                 },
             )
-            UefiSettingRow(
+            SuiteSettingRow(
                 title = stringResource(R.string.opt_perf_profile),
                 selected = selectedKey == "perf_profile",
                 onSelect = { onFocus("perf_profile") },
                 control = {
-                    UefiSegmentedControl(
+                    SuiteSegmentedControl(
                         options = listOf(
                             PerformanceProfile.POWER_SAVER to stringResource(R.string.perf_power_saver),
                             PerformanceProfile.BALANCED to stringResource(R.string.perf_balanced),
@@ -625,23 +517,23 @@ private fun MainTabContent(
                     )
                 },
             )
-            UefiSettingRow(
+            SuiteSettingRow(
                 title = stringResource(R.string.opt_stats_hud),
                 selected = selectedKey == "stats_hud",
                 onSelect = { onFocus("stats_hud") },
                 control = {
-                    UefiToggle(draft.showStatsOverlay) {
+                    SuiteToggle(draft.showStatsOverlay) {
                         onFocus("stats_hud")
                         onUpdate(draft.copy(showStatsOverlay = it))
                     }
                 },
             )
-            UefiSettingRow(
+            SuiteSettingRow(
                 title = stringResource(R.string.opt_external_display),
                 selected = selectedKey == "external_display",
                 onSelect = { onFocus("external_display") },
                 control = {
-                    UefiToggle(draft.externalDisplayEnabled) {
+                    SuiteToggle(draft.externalDisplayEnabled) {
                         onFocus("external_display")
                         onUpdate(draft.copy(externalDisplayEnabled = it))
                     }
@@ -650,70 +542,72 @@ private fun MainTabContent(
         }
     }
 
-    UefiSectionLabel(stringResource(R.string.sec_distro_select))
-    var showLegacyDistros by remember(draft.selectedDistroId, installedDistroIds) {
-        mutableStateOf(
-            DistroCatalog.ALL.any { it.isLegacy && (it.id == draft.selectedDistroId || it.id in installedDistroIds) },
-        )
-    }
-    val distrosToShow = if (showLegacyDistros) DistroCatalog.ALL else DistroCatalog.PRIMARY
-    UefiCard(cornerRadius = DeskRadius.Card, padding = 12.dp) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (distro in distrosToShow) {
-                val installed = distro.id in installedDistroIds
-                UefiSelectableItem(
-                    selected = draft.selectedDistroId == distro.id,
-                    onClick = {
-                        onFocus("distro_${distro.id}")
-                        onUpdate(draft.copy(selectedDistroId = distro.id))
-                    },
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+    if (includeDistroSelector) {
+        SuiteSectionLabel(stringResource(R.string.sec_distro_select))
+        var showLegacyDistros by remember(draft.selectedDistroId, installedDistroIds) {
+            mutableStateOf(
+                DistroCatalog.ALL.any { it.isLegacy && (it.id == draft.selectedDistroId || it.id in installedDistroIds) },
+            )
+        }
+        val distrosToShow = if (showLegacyDistros) DistroCatalog.ALL else DistroCatalog.PRIMARY
+        SuiteCard(cornerRadius = SuiteRadius.Card, padding = 12.dp) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (distro in distrosToShow) {
+                    val installed = distro.id in installedDistroIds
+                    SuiteSelectableItem(
+                        selected = draft.selectedDistroId == distro.id,
+                        onClick = {
+                            onFocus("distro_${distro.id}")
+                            onUpdate(draft.copy(selectedDistroId = distro.id))
+                        },
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = distro.displayName,
-                                color = UefiColors.TextPrimary,
-                                fontSize = 14.sp,
-                                fontWeight = if (draft.selectedDistroId == distro.id) FontWeight.SemiBold else FontWeight.Normal,
-                            )
-                            Text(
-                                text = "${distro.version} - ${if (installed) stringResource(R.string.badge_ready) else stringResource(R.string.status_not_installed)}",
-                                color = if (installed) UefiColors.Success else UefiColors.TextMuted,
-                                fontSize = 11.sp,
-                            )
-                        }
-                        if (draft.selectedDistroId == distro.id) {
-                            CheckIcon(tint = UefiColors.Accent, size = 14.dp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = distro.displayName,
+                                    color = SuiteColors.TextPrimary,
+                                    fontSize = 14.sp,
+                                    fontWeight = if (draft.selectedDistroId == distro.id) FontWeight.SemiBold else FontWeight.Normal,
+                                )
+                                Text(
+                                    text = "${distro.version} - ${if (installed) stringResource(R.string.badge_ready) else stringResource(R.string.status_not_installed)}",
+                                    color = if (installed) SuiteColors.Success else SuiteColors.TextMuted,
+                                    fontSize = 11.sp,
+                                )
+                            }
+                            if (draft.selectedDistroId == distro.id) {
+                                CheckIcon(tint = SuiteColors.Accent, size = 14.dp)
+                            }
                         }
                     }
                 }
+                SuiteSecondaryButton(
+                    text = stringResource(if (showLegacyDistros) R.string.btn_hide_legacy_distros else R.string.btn_show_legacy_distros),
+                    onClick = { showLegacyDistros = !showLegacyDistros },
+                )
             }
-            UefiSecondaryButton(
-                text = stringResource(if (showLegacyDistros) R.string.btn_hide_legacy_distros else R.string.btn_show_legacy_distros),
-                onClick = { showLegacyDistros = !showLegacyDistros },
-            )
         }
     }
 
-    UefiSectionLabel(stringResource(R.string.sec_this_device))
-    UefiCard(cornerRadius = DeskRadius.Card, padding = 16.dp) {
+    SuiteSectionLabel(stringResource(R.string.sec_this_device))
+    SuiteCard(cornerRadius = SuiteRadius.Card, padding = 16.dp) {
         InfoLine("Model", "${hardwareInfo.manufacturer} ${hardwareInfo.model}".trim())
-        UefiDivider()
+        SuiteDivider()
         InfoLine("CPU", "${hardwareInfo.cpuCores} cores (${hardwareInfo.primaryAbi})")
-        UefiDivider()
+        SuiteDivider()
         InfoLine(
             "Memory",
             "${DeviceProbe.formatBytes(hardwareInfo.totalRamBytes)} (free ${DeviceProbe.formatBytes(hardwareInfo.availRamBytes)})",
         )
-        UefiDivider()
+        SuiteDivider()
         InfoLine("Android", "${hardwareInfo.androidVersion} (API ${hardwareInfo.sdkInt})")
-        UefiDivider()
+        SuiteDivider()
         InfoLine("Kernel", hardwareInfo.kernelVersion.ifBlank { "Linux ARM64" })
-        UefiDivider()
+        SuiteDivider()
         InfoLine("GPU", hardwareInfo.gpuInfo.deviceLabel)
     }
 }
@@ -725,16 +619,16 @@ private fun AdvancedTabContent(
     onFocus: (String) -> Unit,
     onUpdate: (LunixisSettings) -> Unit,
 ) {
-    UefiSectionLabel(stringResource(R.string.sec_display_input))
-    UefiCard(cornerRadius = DeskRadius.Card, padding = 12.dp) {
+    SuiteSectionLabel(stringResource(R.string.sec_display_input))
+    SuiteCard(cornerRadius = SuiteRadius.Card, padding = 12.dp) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            UefiSettingRow(
+            SuiteSettingRow(
                 title = stringResource(R.string.opt_sensitivity),
                 subtitle = stringResource(R.string.help_sensitivity),
                 selected = selectedKey == "sensitivity",
                 onSelect = { onFocus("sensitivity") },
                 control = {
-                    UefiStepper(
+                    SuiteStepper(
                         valueText = String.format(Locale.US, "%.1fx", draft.touchpadSensitivity),
                         canDecrement = draft.touchpadSensitivity > 0.65f,
                         canIncrement = draft.touchpadSensitivity < 2.95f,
@@ -751,12 +645,12 @@ private fun AdvancedTabContent(
                     )
                 },
             )
-            UefiSettingRow(
+            SuiteSettingRow(
                 title = stringResource(R.string.opt_filtering),
                 selected = selectedKey == "filtering",
                 onSelect = { onFocus("filtering") },
                 control = {
-                    UefiSegmentedControl(
+                    SuiteSegmentedControl(
                         options = listOf(false to "Linear", true to "Nearest"),
                         selected = draft.nearestFiltering,
                         onSelected = {
@@ -766,34 +660,34 @@ private fun AdvancedTabContent(
                     )
                 },
             )
-            UefiSettingRow(
+            SuiteSettingRow(
                 title = stringResource(R.string.opt_stretch),
                 selected = selectedKey == "stretch",
                 onSelect = { onFocus("stretch") },
                 control = {
-                    UefiToggle(draft.displayStretch) {
+                    SuiteToggle(draft.displayStretch) {
                         onFocus("stretch")
                         onUpdate(draft.copy(displayStretch = it))
                     }
                 },
             )
-            UefiSettingRow(
+            SuiteSettingRow(
                 title = stringResource(R.string.opt_adjust_res),
                 selected = selectedKey == "adjust_res",
                 onSelect = { onFocus("adjust_res") },
                 control = {
-                    UefiToggle(draft.adjustResolution) {
+                    SuiteToggle(draft.adjustResolution) {
                         onFocus("adjust_res")
                         onUpdate(draft.copy(adjustResolution = it))
                     }
                 },
             )
-            UefiSettingRow(
+            SuiteSettingRow(
                 title = stringResource(R.string.opt_clipboard),
                 selected = selectedKey == "clipboard",
                 onSelect = { onFocus("clipboard") },
                 control = {
-                    UefiToggle(draft.clipboardSync) {
+                    SuiteToggle(draft.clipboardSync) {
                         onFocus("clipboard")
                         onUpdate(draft.copy(clipboardSync = it))
                     }
@@ -802,16 +696,16 @@ private fun AdvancedTabContent(
         }
     }
 
-    UefiSectionLabel(stringResource(R.string.sec_proot_runtime))
-    UefiCard(cornerRadius = DeskRadius.Card, padding = 12.dp) {
+    SuiteSectionLabel(stringResource(R.string.sec_proot_runtime))
+    SuiteCard(cornerRadius = SuiteRadius.Card, padding = 12.dp) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            UefiSettingRow(
+            SuiteSettingRow(
                 title = stringResource(R.string.opt_execution_backend),
                 subtitle = stringResource(R.string.opt_execution_backend_sub),
                 selected = selectedKey == "exec_backend",
                 onSelect = { onFocus("exec_backend") },
                 control = {
-                    UefiSegmentedControl(
+                    SuiteSegmentedControl(
                         options = listOf(
                             ExecutionBackend.PROOT to "PRoot",
                             ExecutionBackend.CHROOT_ROOT to "Chroot",
@@ -824,25 +718,25 @@ private fun AdvancedTabContent(
                     )
                 },
             )
-            UefiSettingRow(
+            SuiteSettingRow(
                 title = "PROOT_NO_SECCOMP",
                 subtitle = stringResource(R.string.opt_no_seccomp_sub),
                 selected = selectedKey == "seccomp",
                 onSelect = { onFocus("seccomp") },
                 control = {
-                    UefiToggle(draft.prootNoSeccomp) {
+                    SuiteToggle(draft.prootNoSeccomp) {
                         onFocus("seccomp")
                         onUpdate(draft.copy(prootNoSeccomp = it))
                     }
                 },
             )
-            UefiSettingRow(
+            SuiteSettingRow(
                 title = stringResource(R.string.opt_safe_mode),
                 subtitle = stringResource(R.string.opt_safe_mode_sub),
                 selected = selectedKey == "safe_mode",
                 onSelect = { onFocus("safe_mode") },
                 control = {
-                    UefiToggle(draft.safeMode) {
+                    SuiteToggle(draft.safeMode) {
                         onFocus("safe_mode")
                         onUpdate(draft.copy(safeMode = it))
                     }
@@ -851,13 +745,13 @@ private fun AdvancedTabContent(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(DeskRadius.Control))
-                    .background(UefiColors.SurfaceElevated)
+                    .clip(RoundedCornerShape(SuiteRadius.Control))
+                    .background(SuiteColors.SurfaceElevated)
                     .padding(14.dp),
             ) {
                 Text(
                     text = stringResource(R.string.opt_extra_env),
-                    color = UefiColors.TextPrimary,
+                    color = SuiteColors.TextPrimary,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
                 )
@@ -868,15 +762,15 @@ private fun AdvancedTabContent(
                         onFocus("extra_env")
                         onUpdate(draft.copy(extraEnvVars = it))
                     },
-                    placeholder = { Text("LANG=vi_VN.UTF-8", color = UefiColors.TextSubtle, fontSize = 12.sp) },
-                    colors = uefiTextFieldColors(),
-                    shape = RoundedCornerShape(DeskRadius.Small),
+                    placeholder = { Text("LANG=vi_VN.UTF-8", color = SuiteColors.TextSubtle, fontSize = 12.sp) },
+                    colors = suiteTextFieldColors(),
+                    shape = RoundedCornerShape(SuiteRadius.Small),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
                     text = stringResource(R.string.opt_extra_proot),
-                    color = UefiColors.TextPrimary,
+                    color = SuiteColors.TextPrimary,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
                 )
@@ -887,15 +781,15 @@ private fun AdvancedTabContent(
                         onFocus("extra_proot")
                         onUpdate(draft.copy(extraProotArgs = it))
                     },
-                    placeholder = { Text("-v 1", color = UefiColors.TextSubtle, fontSize = 12.sp) },
-                    colors = uefiTextFieldColors(),
-                    shape = RoundedCornerShape(DeskRadius.Small),
+                    placeholder = { Text("-v 1", color = SuiteColors.TextSubtle, fontSize = 12.sp) },
+                    colors = suiteTextFieldColors(),
+                    shape = RoundedCornerShape(SuiteRadius.Small),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
                     text = stringResource(R.string.opt_autostart_script),
-                    color = UefiColors.TextPrimary,
+                    color = SuiteColors.TextPrimary,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
                 )
@@ -906,9 +800,9 @@ private fun AdvancedTabContent(
                         onFocus("autostart_script")
                         onUpdate(draft.copy(autostartScript = it))
                     },
-                    placeholder = { Text("# /usr/sbin/sshd -p 2222", color = UefiColors.TextSubtle, fontSize = 12.sp) },
-                    colors = uefiTextFieldColors(),
-                    shape = RoundedCornerShape(DeskRadius.Small),
+                    placeholder = { Text("# /usr/sbin/sshd -p 2222", color = SuiteColors.TextSubtle, fontSize = 12.sp) },
+                    colors = suiteTextFieldColors(),
+                    shape = RoundedCornerShape(SuiteRadius.Small),
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -923,15 +817,15 @@ private fun BootTabContent(
     onFocus: (String) -> Unit,
     onUpdate: (LunixisSettings) -> Unit,
 ) {
-    UefiSectionLabel(stringResource(R.string.sec_startup))
-    UefiCard(cornerRadius = DeskRadius.Card, padding = 12.dp) {
-        UefiSettingRow(
+    SuiteSectionLabel(stringResource(R.string.sec_startup))
+    SuiteCard(cornerRadius = SuiteRadius.Card, padding = 12.dp) {
+        SuiteSettingRow(
             title = stringResource(R.string.opt_autoboot),
             subtitle = stringResource(R.string.opt_autoboot_sub),
             selected = selectedKey == "autoboot",
             onSelect = { onFocus("autoboot") },
             control = {
-                UefiSegmentedControl(
+                SuiteSegmentedControl(
                     options = listOf(0 to "Off", 3 to "3 s", 5 to "5 s"),
                     selected = draft.autoBootSeconds,
                     onSelected = {
@@ -943,8 +837,8 @@ private fun BootTabContent(
         )
     }
 
-    UefiSectionLabel(stringResource(R.string.opt_default_system))
-    UefiCard(cornerRadius = DeskRadius.Card, padding = 12.dp) {
+    SuiteSectionLabel(stringResource(R.string.opt_default_system))
+    SuiteCard(cornerRadius = SuiteRadius.Card, padding = 12.dp) {
         val policies = listOf(
             DefaultBootPolicy.LAST_USED to stringResource(R.string.policy_last_used),
             DefaultBootPolicy.DESKTOP_XFCE to stringResource(R.string.target_xfce_title),
@@ -952,7 +846,7 @@ private fun BootTabContent(
         )
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             for ((policy, label) in policies) {
-                UefiSelectableItem(
+                SuiteSelectableItem(
                     selected = draft.defaultBootPolicy == policy,
                     onClick = {
                         onFocus("default_system")
@@ -966,12 +860,12 @@ private fun BootTabContent(
                     ) {
                         Text(
                             text = label,
-                            color = UefiColors.TextPrimary,
+                            color = SuiteColors.TextPrimary,
                             fontSize = 14.sp,
                             fontWeight = if (draft.defaultBootPolicy == policy) FontWeight.SemiBold else FontWeight.Normal,
                         )
                         if (draft.defaultBootPolicy == policy) {
-                            CheckIcon(tint = UefiColors.Accent, size = 14.dp)
+                            CheckIcon(tint = SuiteColors.Accent, size = 14.dp)
                         }
                     }
                 }
@@ -979,9 +873,9 @@ private fun BootTabContent(
         }
     }
 
-    UefiSectionLabel(stringResource(R.string.sec_desktop_env))
-    UefiCard(cornerRadius = DeskRadius.Card, padding = 12.dp) {
-        UefiSegmentedControl(
+    SuiteSectionLabel(stringResource(R.string.sec_desktop_env))
+    SuiteCard(cornerRadius = SuiteRadius.Card, padding = 12.dp) {
+        SuiteSegmentedControl(
             options = DesktopEnvironment.entries.map { it to it.label },
             selected = draft.desktopEnvironment,
             onSelected = {
@@ -1026,15 +920,15 @@ private fun StorageTabContent(
     val rootfsUsedLabel = if (isPending) "..." else DeviceProbe.formatBytes(storageStats.rootfsUsedBytes)
     val cacheLabel = if (isPending) "..." else DeviceProbe.formatBytes(storageStats.aptCacheBytes)
 
-    UefiSectionLabel(stringResource(R.string.sec_storage))
-    UefiCard(cornerRadius = DeskRadius.Card, padding = 16.dp) {
+    SuiteSectionLabel(stringResource(R.string.sec_storage))
+    SuiteCard(cornerRadius = SuiteRadius.Card, padding = 16.dp) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
                 text = "Lunixis $appUsedLabel",
-                color = UefiColors.TextPrimary,
+                color = SuiteColors.TextPrimary,
                 fontFamily = FontFamily.Monospace,
                 style = TextStyle(fontFeatureSettings = "tnum"),
                 fontSize = 12.sp,
@@ -1042,7 +936,7 @@ private fun StorageTabContent(
             )
             Text(
                 text = "${DeviceProbe.formatBytes(storageStats.freeBytes)} free / ${DeviceProbe.formatBytes(storageStats.totalBytes)}",
-                color = UefiColors.TextMuted,
+                color = SuiteColors.TextMuted,
                 fontFamily = FontFamily.Monospace,
                 style = TextStyle(fontFeatureSettings = "tnum"),
                 fontSize = 12.sp,
@@ -1061,14 +955,14 @@ private fun StorageTabContent(
                 .fillMaxWidth()
                 .height(6.dp)
                 .clip(RoundedCornerShape(3.dp)),
-            color = UefiColors.Accent,
-            trackColor = UefiColors.SurfaceInteractive,
+            color = SuiteColors.Accent,
+            trackColor = SuiteColors.SurfaceInteractive,
         )
         Spacer(modifier = Modifier.height(12.dp))
         InfoLine(activeDistroName, rootfsUsedLabel)
-        UefiDivider()
+        SuiteDivider()
         InfoLine("APT & Downloads Cache", cacheLabel)
-        UefiDivider()
+        SuiteDivider()
         val ready = installState as? InstallState.Ready
         InfoLine(
             "${activeDesktopEnv.label} Desktop",
@@ -1076,63 +970,63 @@ private fun StorageTabContent(
         )
     }
 
-    UefiCard(cornerRadius = DeskRadius.Card, padding = 12.dp) {
+    SuiteCard(cornerRadius = SuiteRadius.Card, padding = 12.dp) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            UefiSettingRow(
+            SuiteSettingRow(
                 title = stringResource(R.string.btn_refresh_storage),
                 selected = selectedKey == "storage_refresh",
                 onSelect = onRefresh,
-                control = { RefreshIcon(tint = UefiColors.Accent, size = 16.dp) },
+                control = { RefreshIcon(tint = SuiteColors.Accent, size = 16.dp) },
             )
-            UefiSettingRow(
+            SuiteSettingRow(
                 title = stringResource(R.string.btn_verify_integrity),
                 selected = selectedKey == "storage_verify",
                 onSelect = onVerifyIntegrity,
-                control = { ChevronRightIcon(tint = UefiColors.Accent, size = 16.dp) },
+                control = { ChevronRightIcon(tint = SuiteColors.Accent, size = 16.dp) },
             )
-            UefiSettingRow(
+            SuiteSettingRow(
                 title = stringResource(R.string.btn_clean_cache),
                 subtitle = cacheLabel,
                 selected = selectedKey == "storage_clean",
                 onSelect = onCleanCaches,
-                control = { ChevronRightIcon(tint = UefiColors.Accent, size = 16.dp) },
+                control = { ChevronRightIcon(tint = SuiteColors.Accent, size = 16.dp) },
             )
-            UefiSettingRow(
+            SuiteSettingRow(
                 title = stringResource(R.string.btn_backup_rootfs),
                 subtitle = if (toolTaskRunning) stringResource(R.string.step_preparing) else null,
                 selected = selectedKey == "storage_backup",
                 onSelect = onBackupRootfs,
-                control = { ChevronRightIcon(tint = UefiColors.Accent, size = 16.dp) },
+                control = { ChevronRightIcon(tint = SuiteColors.Accent, size = 16.dp) },
             )
-            UefiSettingRow(
+            SuiteSettingRow(
                 title = stringResource(R.string.btn_restore_rootfs),
                 subtitle = latestBackupPath?.let { java.io.File(it).name } ?: stringResource(R.string.no_backup_found),
                 selected = selectedKey == "storage_restore",
                 onSelect = onRestoreBackup,
-                control = { ChevronRightIcon(tint = UefiColors.Accent, size = 16.dp) },
+                control = { ChevronRightIcon(tint = SuiteColors.Accent, size = 16.dp) },
             )
-            UefiSettingRow(
+            SuiteSettingRow(
                 title = stringResource(R.string.btn_import_custom_rootfs),
                 subtitle = stringResource(R.string.opt_import_custom_sub),
                 selected = selectedKey == "storage_import",
                 onSelect = onImportCustomRootfs,
-                control = { ChevronRightIcon(tint = UefiColors.Accent, size = 16.dp) },
+                control = { ChevronRightIcon(tint = SuiteColors.Accent, size = 16.dp) },
             )
-            UefiSettingRow(
+            SuiteSettingRow(
                 title = stringResource(R.string.btn_reinstall),
                 selected = selectedKey == "storage_delete",
                 onSelect = onRequestDelete,
-                control = { TrashIcon(tint = UefiColors.Error, size = 16.dp) },
+                control = { TrashIcon(tint = SuiteColors.Error, size = 16.dp) },
             )
         }
     }
 
-    UefiSectionLabel(stringResource(R.string.sec_snapshots_backups))
-    UefiCard(cornerRadius = DeskRadius.Card, padding = 12.dp) {
+    SuiteSectionLabel(stringResource(R.string.sec_snapshots_backups))
+    SuiteCard(cornerRadius = SuiteRadius.Card, padding = 12.dp) {
         if (backupsList.isEmpty()) {
             Text(
                 text = stringResource(R.string.no_backup_found),
-                color = UefiColors.TextMuted,
+                color = SuiteColors.TextMuted,
                 fontSize = 12.sp,
                 modifier = Modifier.padding(horizontal = 4.dp),
             )
@@ -1140,7 +1034,7 @@ private fun StorageTabContent(
             val fmt = remember { SimpleDateFormat("dd/MM HH:mm", Locale.getDefault()) }
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (bk in backupsList) {
-                    UefiSettingRow(
+                    SuiteSettingRow(
                         title = bk.name,
                         subtitle = "${DeviceProbe.formatBytes(bk.sizeBytes)} - ${fmt.format(Date(bk.modifiedMs))}",
                         selected = selectedKey == "bk_${bk.name}",
@@ -1151,7 +1045,7 @@ private fun StorageTabContent(
                         control = {
                             Text(
                                 text = "Del",
-                                color = UefiColors.Error,
+                                color = SuiteColors.Error,
                                 fontSize = 11.sp,
                                 modifier = Modifier
                                     .clickable { onDeleteBackupFile(bk) }
@@ -1165,20 +1059,20 @@ private fun StorageTabContent(
     }
 
     val dirTitle = if (homeRelDir.isEmpty()) stringResource(R.string.sec_home_bridge) else "/root/$homeRelDir"
-    UefiSectionLabel(dirTitle)
-    UefiCard(cornerRadius = DeskRadius.Card, padding = 12.dp) {
+    SuiteSectionLabel(dirTitle)
+    SuiteCard(cornerRadius = SuiteRadius.Card, padding = 12.dp) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            UefiSettingRow(
+            SuiteSettingRow(
                 title = stringResource(R.string.btn_import_home_file),
                 selected = selectedKey == "home_import",
                 onSelect = {
                     onFocus("home_import")
                     onImportFileToHome()
                 },
-                control = { ChevronRightIcon(tint = UefiColors.Accent, size = 16.dp) },
+                control = { ChevronRightIcon(tint = SuiteColors.Accent, size = 16.dp) },
             )
             if (homeRelDir.isNotEmpty()) {
-                UefiSettingRow(
+                SuiteSettingRow(
                     title = "../",
                     subtitle = stringResource(R.string.home_up_dir),
                     selected = selectedKey == "home_up",
@@ -1186,19 +1080,19 @@ private fun StorageTabContent(
                         onFocus("home_up")
                         onNavigateHomeUp()
                     },
-                    control = { ChevronRightIcon(tint = UefiColors.TextMuted, size = 16.dp) },
+                    control = { ChevronRightIcon(tint = SuiteColors.TextMuted, size = 16.dp) },
                 )
             }
             if (homeFiles.isEmpty()) {
                 Text(
                     text = stringResource(R.string.home_files_empty),
-                    color = UefiColors.TextMuted,
+                    color = SuiteColors.TextMuted,
                     fontSize = 12.sp,
                     modifier = Modifier.padding(horizontal = 4.dp),
                 )
             } else {
                 for (entry in homeFiles.take(30)) {
-                    UefiSettingRow(
+                    SuiteSettingRow(
                         title = entry.name + if (entry.isDirectory) "/" else "",
                         subtitle = if (entry.isDirectory) "DIR" else DeviceProbe.formatBytes(entry.sizeBytes),
                         selected = selectedKey == "home_${entry.name}",
@@ -1213,7 +1107,7 @@ private fun StorageTabContent(
                         control = {
                             Text(
                                 text = "Del",
-                                color = UefiColors.Error,
+                                color = SuiteColors.Error,
                                 fontSize = 11.sp,
                                 modifier = Modifier
                                     .clickable { onDeleteHomeFile(entry) }
@@ -1263,15 +1157,15 @@ private fun ToolsTabContent(
         safeMode = draft.safeMode,
     )
 
-    UefiSectionLabel(stringResource(R.string.sec_gpu_accel))
-    UefiCard(cornerRadius = DeskRadius.Card, padding = 14.dp) {
+    SuiteSectionLabel(stringResource(R.string.sec_gpu_accel))
+    SuiteCard(cornerRadius = SuiteRadius.Card, padding = 14.dp) {
         InfoLine("GPU", hardwareInfo.gpuInfo.deviceLabel)
-        UefiDivider()
+        SuiteDivider()
         InfoLine("Driver", "${resolvedGpu.summary} (${if (mesaInstalled) "Mesa ready" else "Auto unpack"})")
         if (resolvedGpu.warning != null) {
             Text(
                 text = resolvedGpu.warning ?: "",
-                color = UefiColors.Warn,
+                color = SuiteColors.Warn,
                 fontSize = 12.sp,
                 lineHeight = 16.sp,
                 modifier = Modifier.padding(top = 6.dp, bottom = 6.dp),
@@ -1279,12 +1173,12 @@ private fun ToolsTabContent(
         }
         Spacer(modifier = Modifier.height(6.dp))
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            UefiSettingRow(
+            SuiteSettingRow(
                 title = stringResource(R.string.opt_gpu_driver),
                 selected = selectedKey == "gpu_driver",
                 onSelect = { onFocus("gpu_driver") },
                 control = {
-                    UefiSegmentedControl(
+                    SuiteSegmentedControl(
                         options = listOf(
                             GpuDriverMode.AUTO to "Auto",
                             GpuDriverMode.TURNIP_ZINK to "Turnip",
@@ -1299,7 +1193,7 @@ private fun ToolsTabContent(
                     )
                 },
             )
-            UefiSettingRow(
+            SuiteSettingRow(
                 title = stringResource(R.string.btn_install_gpu_tools),
                 subtitle = if (toolTaskRunning) "Đang cài đặt..." else null,
                 selected = selectedKey == "gpu_tools",
@@ -1307,9 +1201,9 @@ private fun ToolsTabContent(
                     onFocus("gpu_tools")
                     onInstallGpuTools()
                 },
-                control = { ChevronRightIcon(tint = UefiColors.Accent, size = 16.dp) },
+                control = { ChevronRightIcon(tint = SuiteColors.Accent, size = 16.dp) },
             )
-            UefiSettingRow(
+            SuiteSettingRow(
                 title = stringResource(R.string.btn_run_gpu_diag),
                 subtitle = if (gpuDiagRunning) "Đang chạy vulkaninfo + glxinfo..." else null,
                 selected = selectedKey == "gpu_diag",
@@ -1317,21 +1211,21 @@ private fun ToolsTabContent(
                     onFocus("gpu_diag")
                     onRunGpuDiagnostics()
                 },
-                control = { ChevronRightIcon(tint = UefiColors.Accent, size = 16.dp) },
+                control = { ChevronRightIcon(tint = SuiteColors.Accent, size = 16.dp) },
             )
         }
         if (toolTaskLog != null) {
             Spacer(modifier = Modifier.height(10.dp))
             Text(
                 text = toolTaskLog,
-                color = UefiColors.TextMuted,
+                color = SuiteColors.TextMuted,
                 fontFamily = FontFamily.Monospace,
                 fontSize = 11.sp,
                 lineHeight = 15.sp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(DeskRadius.Small))
-                    .background(UefiColors.Bg)
+                    .clip(RoundedCornerShape(SuiteRadius.Small))
+                    .background(SuiteColors.Bg)
                     .padding(10.dp),
             )
         }
@@ -1339,18 +1233,18 @@ private fun ToolsTabContent(
             Spacer(modifier = Modifier.height(10.dp))
             Text(
                 text = gpuDiagOutput,
-                color = UefiColors.Success,
+                color = SuiteColors.Success,
                 fontFamily = FontFamily.Monospace,
                 fontSize = 11.sp,
                 lineHeight = 15.sp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(DeskRadius.Small))
-                    .background(UefiColors.Bg)
+                    .clip(RoundedCornerShape(SuiteRadius.Small))
+                    .background(SuiteColors.Bg)
                     .padding(10.dp),
             )
             Spacer(modifier = Modifier.height(8.dp))
-            UefiSecondaryButton(
+            SuiteSecondaryButton(
                 text = stringResource(R.string.btn_copy_output),
                 onClick = { copyToClipboard(context, gpuDiagOutput) },
                 modifier = Modifier.fillMaxWidth(),
@@ -1358,10 +1252,10 @@ private fun ToolsTabContent(
         }
     }
 
-    UefiSectionLabel(stringResource(R.string.sec_shizuku_phantom))
-    UefiCard(cornerRadius = DeskRadius.Card, padding = 14.dp) {
+    SuiteSectionLabel(stringResource(R.string.sec_shizuku_phantom))
+    SuiteCard(cornerRadius = SuiteRadius.Card, padding = 14.dp) {
         InfoLine(stringResource(R.string.label_privilege_tier), privilegeTier.displayLabel(includeUid = true))
-        UefiDivider()
+        SuiteDivider()
         val shizukuLabel = when (shizukuState) {
             ShizukuState.Ready -> "Sẵn sàng"
             ShizukuState.NoPermission -> "Chưa cấp quyền"
@@ -1370,7 +1264,7 @@ private fun ToolsTabContent(
             ShizukuState.NotRunning -> "Chưa chạy"
         }
         InfoLine("Shizuku", shizukuLabel)
-        UefiDivider()
+        SuiteDivider()
         InfoLine(
             "Phantom Killer",
             phantomStatus?.let { if (it.isProtected) "Đã tắt / An toàn" else "Đang bật (max=${it.maxProcesses})" }
@@ -1379,7 +1273,7 @@ private fun ToolsTabContent(
         if (phantomStatus != null) {
             Text(
                 text = phantomStatus.detail,
-                color = if (phantomStatus.isProtected) UefiColors.Success else UefiColors.Warn,
+                color = if (phantomStatus.isProtected) SuiteColors.Success else SuiteColors.Warn,
                 fontSize = 12.sp,
                 modifier = Modifier.padding(top = 6.dp, bottom = 6.dp),
             )
@@ -1387,50 +1281,50 @@ private fun ToolsTabContent(
         Spacer(modifier = Modifier.height(6.dp))
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (shizukuState == ShizukuState.NoPermission) {
-                UefiSettingRow(
+                SuiteSettingRow(
                     title = stringResource(R.string.btn_shizuku_grant),
                     selected = selectedKey == "shizuku_grant",
                     onSelect = {
                         onFocus("shizuku_grant")
                         onRequestShizukuPermission()
                     },
-                    control = { ChevronRightIcon(tint = UefiColors.Accent, size = 16.dp) },
+                    control = { ChevronRightIcon(tint = SuiteColors.Accent, size = 16.dp) },
                 )
             }
             if (privilegeTier == PrivilegeTier.ROOT || privilegeTier == PrivilegeTier.SHIZUKU) {
-                UefiSettingRow(
+                SuiteSettingRow(
                     title = stringResource(R.string.btn_disable_phantom),
                     selected = selectedKey == "phantom_disable",
                     onSelect = {
                         onFocus("phantom_disable")
                         onDisablePhantomKiller()
                     },
-                    control = { ChevronRightIcon(tint = UefiColors.Accent, size = 16.dp) },
+                    control = { ChevronRightIcon(tint = SuiteColors.Accent, size = 16.dp) },
                 )
             }
-            UefiSettingRow(
+            SuiteSettingRow(
                 title = stringResource(R.string.btn_shizuku_refresh),
                 selected = selectedKey == "shizuku_refresh",
                 onSelect = {
                     onFocus("shizuku_refresh")
                     onRefreshShizuku()
                 },
-                control = { RefreshIcon(tint = UefiColors.Accent, size = 16.dp) },
+                control = { RefreshIcon(tint = SuiteColors.Accent, size = 16.dp) },
             )
             val adbCmd = PhantomProcessHelper.adbDisableCommand()
             Text(
                 text = adbCmd,
-                color = UefiColors.TextMuted,
+                color = SuiteColors.TextMuted,
                 fontFamily = FontFamily.Monospace,
                 fontSize = 11.sp,
                 lineHeight = 15.sp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(DeskRadius.Small))
-                    .background(UefiColors.Bg)
+                    .clip(RoundedCornerShape(SuiteRadius.Small))
+                    .background(SuiteColors.Bg)
                     .padding(10.dp),
             )
-            UefiSecondaryButton(
+            SuiteSecondaryButton(
                 text = stringResource(R.string.btn_copy_adb),
                 onClick = { copyToClipboard(context, adbCmd) },
                 modifier = Modifier.fillMaxWidth(),
@@ -1438,53 +1332,53 @@ private fun ToolsTabContent(
         }
     }
 
-    UefiSectionLabel(stringResource(R.string.sec_audio_storage))
-    UefiCard(cornerRadius = DeskRadius.Card, padding = 12.dp) {
+    SuiteSectionLabel(stringResource(R.string.sec_audio_storage))
+    SuiteCard(cornerRadius = SuiteRadius.Card, padding = 12.dp) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            UefiSettingRow(
+            SuiteSettingRow(
                 title = stringResource(R.string.opt_audio_tcp),
                 subtitle = stringResource(R.string.opt_audio_tcp_sub),
                 selected = selectedKey == "audio_tcp",
                 onSelect = { onFocus("audio_tcp") },
                 control = {
-                    UefiToggle(draft.audioEnabled) {
+                    SuiteToggle(draft.audioEnabled) {
                         onFocus("audio_tcp")
                         onUpdate(draft.copy(audioEnabled = it))
                     }
                 },
             )
-            UefiSettingRow(
+            SuiteSettingRow(
                 title = stringResource(R.string.btn_install_audio),
                 selected = selectedKey == "install_audio",
                 onSelect = {
                     onFocus("install_audio")
                     onInstallAudioTools()
                 },
-                control = { ChevronRightIcon(tint = UefiColors.Accent, size = 16.dp) },
+                control = { ChevronRightIcon(tint = SuiteColors.Accent, size = 16.dp) },
             )
-            UefiSettingRow(
+            SuiteSettingRow(
                 title = stringResource(R.string.opt_share_storage),
                 subtitle = stringResource(R.string.opt_share_storage_sub),
                 selected = selectedKey == "share_storage",
                 onSelect = { onFocus("share_storage") },
                 control = {
-                    UefiToggle(draft.shareAndroidStorage) { enabled ->
+                    SuiteToggle(draft.shareAndroidStorage) { enabled ->
                         onFocus("share_storage")
                         if (enabled) onRequestStoragePermission()
                         onUpdate(draft.copy(shareAndroidStorage = enabled))
                     }
                 },
             )
-            UefiSettingRow(
+            SuiteSettingRow(
                 title = stringResource(R.string.btn_install_vi_fonts),
                 selected = selectedKey == "vi_fonts",
                 onSelect = {
                     onFocus("vi_fonts")
                     onInstallVietnameseFonts()
                 },
-                control = { ChevronRightIcon(tint = UefiColors.Accent, size = 16.dp) },
+                control = { ChevronRightIcon(tint = SuiteColors.Accent, size = 16.dp) },
             )
-            UefiSettingRow(
+            SuiteSettingRow(
                 title = stringResource(if (headlessRunning) R.string.btn_stop_headless else R.string.btn_start_headless),
                 subtitle = stringResource(R.string.opt_headless_sub),
                 selected = selectedKey == "headless",
@@ -1492,21 +1386,21 @@ private fun ToolsTabContent(
                     onFocus("headless")
                     onToggleHeadless()
                 },
-                control = { ChevronRightIcon(tint = if (headlessRunning) UefiColors.Error else UefiColors.Accent, size = 16.dp) },
+                control = { ChevronRightIcon(tint = if (headlessRunning) SuiteColors.Error else SuiteColors.Accent, size = 16.dp) },
             )
-            UefiSettingRow(
+            SuiteSettingRow(
                 title = stringResource(R.string.btn_view_session_logs),
                 selected = selectedKey == "session_logs",
                 onSelect = {
                     onFocus("session_logs")
                     onShowSessionLogs()
                 },
-                control = { ChevronRightIcon(tint = UefiColors.Accent, size = 16.dp) },
+                control = { ChevronRightIcon(tint = SuiteColors.Accent, size = 16.dp) },
             )
         }
     }
 
-    UefiSecondaryButton(
+    SuiteSecondaryButton(
         text = stringResource(R.string.btn_copy_diagnostics),
         onClick = {
             onFocus("copy_diag")
@@ -1518,7 +1412,7 @@ private fun ToolsTabContent(
         modifier = Modifier.fillMaxWidth(),
     )
 
-    UefiSecondaryButton(
+    SuiteSecondaryButton(
         text = stringResource(R.string.btn_report_bug),
         onClick = {
             onFocus("report_bug")
@@ -1534,285 +1428,13 @@ private fun ToolsTabContent(
 
     Text(
         text = "Lunixis ${LunixisUpdateChecker.current} - Kryvanta",
-        color = UefiColors.TextSubtle,
+        color = SuiteColors.TextSubtle,
         fontSize = 12.sp,
         textAlign = TextAlign.Center,
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = 4.dp, bottom = 8.dp),
     )
-}
-
-@Composable
-private fun AppsTabContent(
-    toolTaskRunning: Boolean,
-    toolTaskLog: String?,
-    installedPackageIds: Set<String>,
-    listeningPorts: List<ListeningPort>,
-    webHubUrl: String?,
-    webHubPin: String?,
-    selectedKey: String,
-    onFocus: (String) -> Unit,
-    onStartSshServer: () -> Unit,
-    onStartCodeServer: () -> Unit,
-    onInstallSoftwarePackage: (SoftwarePackage) -> Unit,
-    onRefreshPorts: () -> Unit,
-    onToggleWebHub: () -> Unit,
-) {
-    val context = LocalContext.current
-
-    UefiSectionLabel(stringResource(R.string.sec_laptop_hub))
-    UefiCard(cornerRadius = DeskRadius.Card, padding = 12.dp) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            UefiSettingRow(
-                title = stringResource(if (webHubUrl != null) R.string.btn_stop_web_hub else R.string.btn_start_web_hub),
-                subtitle = webHubUrl ?: stringResource(R.string.opt_web_hub_sub),
-                selected = selectedKey == "web_hub",
-                onSelect = {
-                    onFocus("web_hub")
-                    onToggleWebHub()
-                },
-                control = {
-                    UefiToggle(webHubUrl != null) {
-                        onFocus("web_hub")
-                        onToggleWebHub()
-                    }
-                },
-            )
-            if (webHubUrl != null) {
-                val qr = remember(webHubUrl) { QrCode.encode(webHubUrl) }
-                if (qr != null) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 4.dp, bottom = 4.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(152.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(Color.White)
-                                .padding(10.dp),
-                        ) {
-                            Canvas(Modifier.fillMaxWidth().fillMaxHeight()) {
-                                val cell = size.width / qr.size
-                                for (y in 0 until qr.size) {
-                                    for (x in 0 until qr.size) {
-                                        if (qr[x, y]) {
-                                            drawRect(
-                                                Color.Black,
-                                                topLeft = Offset(x * cell, y * cell),
-                                                size = Size(cell + 0.5f, cell + 0.5f),
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = stringResource(R.string.hub_qr_hint),
-                            color = UefiColors.TextMuted,
-                            fontSize = 12.sp,
-                            textAlign = TextAlign.Center,
-                        )
-                    }
-                }
-                if (!webHubPin.isNullOrBlank()) {
-                    InfoLine(stringResource(R.string.label_pairing_pin), webHubPin)
-                }
-                UefiSecondaryButton(
-                    text = stringResource(R.string.btn_copy_hub_url, webHubUrl),
-                    onClick = { copyToClipboard(context, webHubUrl) },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                UefiSecondaryButton(
-                    text = stringResource(R.string.btn_copy_adb_forward_hub),
-                    onClick = {
-                        val hubPort = webHubUrl.substringAfterLast(':').substringBefore('/').toIntOrNull() ?: 8768
-                        copyToClipboard(context, "adb forward tcp:$hubPort tcp:$hubPort")
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        }
-    }
-
-    UefiSectionLabel(stringResource(R.string.sec_dev_ports))
-    UefiCard(cornerRadius = DeskRadius.Card, padding = 12.dp) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            UefiSettingRow(
-                title = stringResource(R.string.btn_start_ssh),
-                selected = selectedKey == "start_ssh",
-                onSelect = {
-                    onFocus("start_ssh")
-                    onStartSshServer()
-                },
-                control = { ChevronRightIcon(tint = UefiColors.Accent, size = 16.dp) },
-            )
-            UefiSettingRow(
-                title = stringResource(R.string.btn_start_code_server),
-                selected = selectedKey == "code_server",
-                onSelect = {
-                    onFocus("code_server")
-                    onStartCodeServer()
-                },
-                control = { ChevronRightIcon(tint = UefiColors.Accent, size = 16.dp) },
-            )
-            UefiSettingRow(
-                title = stringResource(R.string.btn_open_code_server),
-                selected = selectedKey == "open_code_server",
-                onSelect = {
-                    onFocus("open_code_server")
-                    runCatching {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("http://127.0.0.1:8080")))
-                    }
-                },
-                control = { ChevronRightIcon(tint = UefiColors.Accent, size = 16.dp) },
-            )
-            UefiSettingRow(
-                title = stringResource(R.string.btn_refresh_ports),
-                selected = selectedKey == "refresh_ports",
-                onSelect = {
-                    onFocus("refresh_ports")
-                    onRefreshPorts()
-                },
-                control = { RefreshIcon(tint = UefiColors.Accent, size = 16.dp) },
-            )
-            if (listeningPorts.isEmpty()) {
-                Text(
-                    text = stringResource(R.string.no_active_ports),
-                    color = UefiColors.TextMuted,
-                    fontSize = 12.sp,
-                    modifier = Modifier.padding(horizontal = 4.dp),
-                )
-            } else {
-                for (item in listeningPorts) {
-                    UefiSettingRow(
-                        title = "127.0.0.1:${item.port} (${item.protocol.uppercase()})",
-                        subtitle = item.serviceLabel,
-                        selected = selectedKey == "port_${item.port}",
-                        onSelect = {
-                            onFocus("port_${item.port}")
-                            if (item.isHttpLike) {
-                                runCatching {
-                                    context.startActivity(
-                                        Intent(Intent.ACTION_VIEW, Uri.parse("http://127.0.0.1:${item.port}")),
-                                    )
-                                }
-                            } else {
-                                copyToClipboard(context, "127.0.0.1:${item.port}")
-                            }
-                        },
-                        control = { ChevronRightIcon(tint = UefiColors.Success, size = 14.dp) },
-                    )
-                }
-            }
-        }
-    }
-
-    UefiSectionLabel(stringResource(R.string.sec_software_center))
-    if (toolTaskLog != null) {
-        UefiCard(cornerRadius = DeskRadius.Card, padding = 10.dp) {
-            Text(
-                text = toolTaskLog,
-                color = UefiColors.TextMuted,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 11.sp,
-                lineHeight = 15.sp,
-            )
-        }
-    }
-    UefiCard(cornerRadius = DeskRadius.Card, padding = 12.dp) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (pkg in SoftwareCatalog.ALL) {
-                val installed = pkg.id in installedPackageIds
-                UefiSettingRow(
-                    title = pkg.name,
-                    subtitle = pkg.description,
-                    selected = selectedKey == "pkg_${pkg.id}",
-                    onSelect = {
-                        onFocus("pkg_${pkg.id}")
-                        onInstallSoftwarePackage(pkg)
-                    },
-                    control = {
-                        if (installed) {
-                            Text(
-                                text = stringResource(R.string.badge_ready),
-                                color = UefiColors.Success,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        } else {
-                            ChevronRightIcon(tint = UefiColors.Accent, size = 16.dp)
-                        }
-                    },
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun SaveExitTabContent(
-    desktopEnv: DesktopEnvironment,
-    selectedKey: String,
-    onFocus: (String) -> Unit,
-    onSaveAndExit: () -> Unit,
-    onDiscard: () -> Unit,
-    onLoadRecommended: () -> Unit,
-    onBootOverride: (BootTarget) -> Unit,
-) {
-    UefiSectionLabel(stringResource(R.string.tab_save_exit))
-    UefiCard(cornerRadius = DeskRadius.Card, padding = 12.dp) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            UefiSettingRow(
-                title = stringResource(R.string.btn_save_exit),
-                selected = selectedKey == "save_exit",
-                onSelect = {
-                    onFocus("save_exit")
-                    onSaveAndExit()
-                },
-                control = { ChevronRightIcon(tint = UefiColors.Accent, size = 16.dp) },
-            )
-            UefiSettingRow(
-                title = stringResource(R.string.btn_discard),
-                selected = selectedKey == "discard",
-                onSelect = {
-                    onFocus("discard")
-                    onDiscard()
-                },
-                control = { ChevronRightIcon(tint = UefiColors.TextMuted, size = 16.dp) },
-            )
-            UefiSettingRow(
-                title = stringResource(R.string.opt_recommended),
-                selected = selectedKey == "recommended",
-                onSelect = onLoadRecommended,
-                control = { ChevronRightIcon(tint = UefiColors.Accent, size = 16.dp) },
-            )
-        }
-    }
-
-    UefiSectionLabel(stringResource(R.string.sec_boot_override))
-    UefiCard(cornerRadius = DeskRadius.Card, padding = 12.dp) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            UefiSettingRow(
-                title = "${desktopEnv.label} Desktop",
-                subtitle = stringResource(R.string.save_boot_now),
-                selected = selectedKey == "override_xfce",
-                onSelect = { onBootOverride(BootTarget.DESKTOP_XFCE) },
-                control = { ChevronRightIcon(tint = UefiColors.Accent, size = 16.dp) },
-            )
-            UefiSettingRow(
-                title = stringResource(R.string.target_terminal_title),
-                subtitle = stringResource(R.string.save_boot_now),
-                selected = selectedKey == "override_term",
-                onSelect = { onBootOverride(BootTarget.TERMINAL) },
-                control = { ChevronRightIcon(tint = UefiColors.Accent, size = 16.dp) },
-            )
-        }
-    }
 }
 
 @Composable
@@ -1823,10 +1445,10 @@ internal fun InfoLine(label: String, value: String) {
             .padding(vertical = 8.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Text(text = label, color = UefiColors.TextMuted, fontSize = 13.sp)
+        Text(text = label, color = SuiteColors.TextMuted, fontSize = 13.sp)
         Text(
             text = value,
-            color = UefiColors.TextPrimary,
+            color = SuiteColors.TextPrimary,
             fontFamily = FontFamily.Monospace,
             style = TextStyle(fontFeatureSettings = "tnum"),
             fontSize = 12.sp,
@@ -1835,16 +1457,16 @@ internal fun InfoLine(label: String, value: String) {
 }
 
 @Composable
-private fun uefiTextFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedTextColor = UefiColors.TextPrimary,
-    unfocusedTextColor = UefiColors.TextPrimary,
-    focusedContainerColor = UefiColors.Bg,
-    unfocusedContainerColor = UefiColors.Bg,
-    focusedBorderColor = UefiColors.Accent,
-    unfocusedBorderColor = UefiColors.Border,
+private fun suiteTextFieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedTextColor = SuiteColors.TextPrimary,
+    unfocusedTextColor = SuiteColors.TextPrimary,
+    focusedContainerColor = SuiteColors.Bg,
+    unfocusedContainerColor = SuiteColors.Bg,
+    focusedBorderColor = SuiteColors.Accent,
+    unfocusedBorderColor = SuiteColors.Border,
 )
 
-private fun copyToClipboard(context: Context, text: String) {
+internal fun copyToClipboard(context: Context, text: String) {
     val cm = context.getSystemService(ClipboardManager::class.java) ?: return
     cm.setPrimaryClip(ClipData.newPlainText("lunixis", text))
 }

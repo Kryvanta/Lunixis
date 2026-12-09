@@ -180,4 +180,13 @@
     <string name="crash_copy">Copy error</string>
     <string name="btn_report_bug">Report a bug on GitHub</string>
     <string name="hub_qr_hint">Scan with a phone or laptop camera to open the hub</string>
+    <string name="tab_machines">Machines</string>
+    <string name="tab_get_os">Get OS</string>
+    <string name="tab_config">Config</string>
+    <string name="seg_distros">Distros</string>
+    <string name="seg_desktop">Desktop</string>
+    <string name="seg_apps">Apps</string>
+    <string name="seg_system">System</string>
+    <string name="seg_storage">Storage</string>
+    <string name="seg_tools">Tools</string>
 </resources>
