@@ -3,14 +3,10 @@ package dev.kryvanta.lunixis.ui
 
 import dev.kryvanta.lunixis.*
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,12 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -44,25 +35,14 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.kryvanta.lunixis.gpu.GpuDriverMode
-import dev.kryvanta.lunixis.gpu.GpuProbe
-import dev.kryvanta.lunixis.input.PointerMode
 import dev.kryvanta.lunixis.runtime.DistroCatalog
 import dev.kryvanta.lunixis.session.ListeningPort
-import dev.kryvanta.lunixis.session.shizuku.PhantomProcessHelper
-import dev.kryvanta.lunixis.session.shizuku.PhantomProcessStatus
-import dev.kryvanta.lunixis.session.shizuku.PrivilegeTier
-import dev.kryvanta.lunixis.session.shizuku.ShizukuState
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-import kotlin.math.roundToInt
 
 private enum class GetOsSegment {
     DISTROS,
@@ -142,60 +122,20 @@ fun GetOsScreen(
                         for (distro in distrosToShow) {
                             val installed = distro.id in installedDistroIds
                             val active = settings.selectedDistroId == distro.id
-                            SuiteSelectableItem(
+                            CatalogOptionRow(
+                                title = distro.displayName,
+                                subtitle = "${distro.version} - ${distro.arch}",
                                 selected = active,
+                                badgeText = if (installed) {
+                                    stringResource(R.string.badge_ready)
+                                } else {
+                                    stringResource(R.string.status_not_installed)
+                                },
+                                badgeReady = installed,
+                                titleFontSize = 14.sp,
+                                titleFontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                                 onClick = { onQuickSelectDistro(distro.id) },
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Column(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .padding(end = 10.dp),
-                                    ) {
-                                        Text(
-                                            text = distro.displayName,
-                                            color = SuiteColors.TextPrimary,
-                                            fontSize = 14.sp,
-                                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                                        )
-                                        Spacer(modifier = Modifier.height(2.dp))
-                                        Text(
-                                            text = "${distro.version} - ${distro.arch}",
-                                            color = SuiteColors.TextMuted,
-                                            fontSize = 12.sp,
-                                        )
-                                    }
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(999.dp))
-                                                .background(if (installed) SuiteColors.SuccessBg else SuiteColors.SurfaceInteractive)
-                                                .padding(horizontal = 9.dp, vertical = 4.dp),
-                                        ) {
-                                            Text(
-                                                text = if (installed) {
-                                                    stringResource(R.string.badge_ready)
-                                                } else {
-                                                    stringResource(R.string.status_not_installed)
-                                                },
-                                                color = if (installed) SuiteColors.Success else SuiteColors.TextMuted,
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.Medium,
-                                            )
-                                        }
-                                        if (active) {
-                                            CheckIcon(tint = SuiteColors.AccentBright, size = 14.dp)
-                                        }
-                                    }
-                                }
-                            }
+                            )
                         }
                         SuiteSecondaryButton(
                             text = stringResource(
@@ -223,61 +163,21 @@ fun GetOsScreen(
                         for (de in DesktopEnvironment.entries) {
                             val active = settings.desktopEnvironment == de
                             val installed = readyState?.isDesktopReady(de) == true
-                            SuiteSelectableItem(
+                            CatalogOptionRow(
+                                title = de.label,
+                                subtitle = de.description,
                                 selected = active,
+                                badgeText = if (installed) {
+                                    stringResource(R.string.badge_ready)
+                                } else {
+                                    "~120 MB"
+                                },
+                                badgeReady = installed,
+                                titleFontSize = 15.sp,
+                                titleFontWeight = FontWeight.SemiBold,
+                                subtitleLineHeight = 16.sp,
                                 onClick = { onQuickSelectDesktopEnv(de) },
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Column(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .padding(end = 10.dp),
-                                    ) {
-                                        Text(
-                                            text = de.label,
-                                            color = SuiteColors.TextPrimary,
-                                            fontSize = 15.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                        )
-                                        Spacer(modifier = Modifier.height(2.dp))
-                                        Text(
-                                            text = de.description,
-                                            color = SuiteColors.TextMuted,
-                                            fontSize = 12.sp,
-                                            lineHeight = 16.sp,
-                                        )
-                                    }
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(999.dp))
-                                                .background(if (installed) SuiteColors.SuccessBg else SuiteColors.SurfaceInteractive)
-                                                .padding(horizontal = 9.dp, vertical = 4.dp),
-                                        ) {
-                                            Text(
-                                                text = if (installed) {
-                                                    stringResource(R.string.badge_ready)
-                                                } else {
-                                                    "~120 MB"
-                                                },
-                                                color = if (installed) SuiteColors.Success else SuiteColors.TextMuted,
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.Medium,
-                                            )
-                                        }
-                                        if (active) {
-                                            CheckIcon(tint = SuiteColors.AccentBright, size = 14.dp)
-                                        }
-                                    }
-                                }
-                            }
+                            )
                         }
                     }
                 }
@@ -302,6 +202,70 @@ fun GetOsScreen(
     }
 }
 
+@Composable
+private fun CatalogOptionRow(
+    title: String,
+    subtitle: String,
+    selected: Boolean,
+    badgeText: String,
+    badgeReady: Boolean,
+    titleFontSize: TextUnit,
+    titleFontWeight: FontWeight,
+    subtitleLineHeight: TextUnit = TextUnit.Unspecified,
+    onClick: () -> Unit,
+) {
+    SuiteSelectableItem(
+        selected = selected,
+        onClick = onClick,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 10.dp),
+            ) {
+                Text(
+                    text = title,
+                    color = SuiteColors.TextPrimary,
+                    fontSize = titleFontSize,
+                    fontWeight = titleFontWeight,
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    color = SuiteColors.TextMuted,
+                    fontSize = 12.sp,
+                    lineHeight = subtitleLineHeight,
+                )
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(if (badgeReady) SuiteColors.SuccessBg else SuiteColors.SurfaceInteractive)
+                        .padding(horizontal = 9.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        text = badgeText,
+                        color = if (badgeReady) SuiteColors.Success else SuiteColors.TextMuted,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+                if (selected) {
+                    CheckIcon(tint = SuiteColors.AccentBright, size = 14.dp)
+                }
+            }
+        }
+    }
+}
 
 @Composable
 private fun AppsTabContent(

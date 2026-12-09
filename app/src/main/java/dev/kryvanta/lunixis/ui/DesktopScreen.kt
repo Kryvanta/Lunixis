@@ -47,7 +47,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -295,18 +294,7 @@ fun DesktopScreen(
                         setOnTouchListener { v, event ->
                             val inputView = currentTargetLorieView ?: this
                             val activeHandler = inputHandlerRef ?: handler
-                            val b = resolveInputBounds(inputView, v.width, v.height)
-                            val handled = activeHandler.onTouchEvent(
-                                event = event,
-                                viewWidth = b.viewW,
-                                viewHeight = b.viewH,
-                                fbWidth = b.fbW,
-                                fbHeight = b.fbH,
-                                viewLeft = b.viewLeft,
-                                viewTop = b.viewTop,
-                                fbLeft = b.fbLeft,
-                                fbTop = b.fbTop,
-                            )
+                            val handled = forwardTouchToLorie(activeHandler, inputView, v.width, v.height, event)
                             syncCursorPos(inputView)
                             post { syncCursorPos(inputView) }
                             handled
@@ -314,18 +302,7 @@ fun DesktopScreen(
                         setOnGenericMotionListener { v, event ->
                             val inputView = currentTargetLorieView ?: this
                             val activeHandler = inputHandlerRef ?: handler
-                            val b = resolveInputBounds(inputView, v.width, v.height)
-                            val handled = activeHandler.handleHardwareMouseEvent(
-                                event = event,
-                                viewWidth = b.viewW,
-                                viewHeight = b.viewH,
-                                fbWidth = b.fbW,
-                                fbHeight = b.fbH,
-                                viewLeft = b.viewLeft,
-                                viewTop = b.viewTop,
-                                fbLeft = b.fbLeft,
-                                fbTop = b.fbTop,
-                            )
+                            val handled = forwardMouseToLorie(activeHandler, inputView, v.width, v.height, event)
                             if (handled) {
                                 syncCursorPos(inputView)
                                 post { syncCursorPos(inputView) }
@@ -350,18 +327,7 @@ fun DesktopScreen(
                     onTouchInput = { v, event ->
                         val inputView = currentTargetLorieView ?: return@ExternalTrackpadPanel false
                         val activeHandler = currentInputHandler ?: return@ExternalTrackpadPanel false
-                        val b = resolveInputBounds(inputView, v.width, v.height)
-                        val handled = activeHandler.onTouchEvent(
-                            event = event,
-                            viewWidth = b.viewW,
-                            viewHeight = b.viewH,
-                            fbWidth = b.fbW,
-                            fbHeight = b.fbH,
-                            viewLeft = b.viewLeft,
-                            viewTop = b.viewTop,
-                            fbLeft = b.fbLeft,
-                            fbTop = b.fbTop,
-                        )
+                        val handled = forwardTouchToLorie(activeHandler, inputView, v.width, v.height, event)
                         if (currentActiveExternal) {
                             currentPresentation?.syncCursor()
                         }
@@ -370,18 +336,7 @@ fun DesktopScreen(
                     onHardwareMouseInput = { v, event ->
                         val inputView = currentTargetLorieView ?: return@ExternalTrackpadPanel false
                         val activeHandler = currentInputHandler ?: return@ExternalTrackpadPanel false
-                        val b = resolveInputBounds(inputView, v.width, v.height)
-                        val handled = activeHandler.handleHardwareMouseEvent(
-                            event = event,
-                            viewWidth = b.viewW,
-                            viewHeight = b.viewH,
-                            fbWidth = b.fbW,
-                            fbHeight = b.fbH,
-                            viewLeft = b.viewLeft,
-                            viewTop = b.viewTop,
-                            fbLeft = b.fbLeft,
-                            fbTop = b.fbTop,
-                        )
+                        val handled = forwardMouseToLorie(activeHandler, inputView, v.width, v.height, event)
                         if (handled && currentActiveExternal) {
                             currentPresentation?.syncCursor()
                         }
@@ -931,4 +886,46 @@ private class ExternalTrackpadView(context: Context) : View(context) {
     private companion object {
         const val MAX_POINTS = 10
     }
+}
+
+private fun forwardTouchToLorie(
+    handler: TouchpadInputHandler,
+    inputView: LorieView,
+    viewWidth: Int,
+    viewHeight: Int,
+    event: MotionEvent,
+): Boolean {
+    val b = resolveInputBounds(inputView, viewWidth, viewHeight)
+    return handler.onTouchEvent(
+        event = event,
+        viewWidth = b.viewW,
+        viewHeight = b.viewH,
+        fbWidth = b.fbW,
+        fbHeight = b.fbH,
+        viewLeft = b.viewLeft,
+        viewTop = b.viewTop,
+        fbLeft = b.fbLeft,
+        fbTop = b.fbTop,
+    )
+}
+
+private fun forwardMouseToLorie(
+    handler: TouchpadInputHandler,
+    inputView: LorieView,
+    viewWidth: Int,
+    viewHeight: Int,
+    event: MotionEvent,
+): Boolean {
+    val b = resolveInputBounds(inputView, viewWidth, viewHeight)
+    return handler.handleHardwareMouseEvent(
+        event = event,
+        viewWidth = b.viewW,
+        viewHeight = b.viewH,
+        fbWidth = b.fbW,
+        fbHeight = b.fbH,
+        viewLeft = b.viewLeft,
+        viewTop = b.viewTop,
+        fbLeft = b.fbLeft,
+        fbTop = b.fbTop,
+    )
 }
