@@ -269,7 +269,7 @@ fun MachinesScreen(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Split Action Row matching Trilith & Virexon
+            // Split primary action and configuration row
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -343,7 +343,7 @@ fun MachinesScreen(
             }
         }
 
-        // Unified 3-Row Runtime Info Card matching Trilith & Virexon
+        // 3-row Runtime Info card
         SuiteCard(cornerRadius = SuiteRadius.Card, padding = 0.dp) {
             InfoRowLine("Guest OS", activeDistro.displayName)
             SuiteDivider()

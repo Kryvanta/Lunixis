@@ -29,19 +29,14 @@ class MdnsAdvertiser(context: Context) {
                 Log.i(TAG, "mDNS registered ${serviceInfo.serviceName} (${serviceInfo.serviceType}) :$port")
             }
 
-            override fun onRegistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
-                Log.d(TAG, "mDNS registration failed: $errorCode")
-            }
+            override fun onRegistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) = Unit
 
             override fun onServiceUnregistered(serviceInfo: NsdServiceInfo) = Unit
             override fun onUnregistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) = Unit
         }
         listener = reg
         runCatching { manager.registerService(info, NsdManager.PROTOCOL_DNS_SD, reg) }
-            .onFailure {
-                listener = null
-                Log.d(TAG, "Could not start mDNS advertisement", it)
-            }
+            .onFailure { listener = null }
     }
 
     @Synchronized

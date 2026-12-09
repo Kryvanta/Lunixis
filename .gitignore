@@ -27,6 +27,12 @@ local.properties
 .vscode/
 .DS_Store
 Thumbs.db
+*.log
+captures/
+*.bak
+*.old
+*.tmp
+*~
 
 # Downloaded Prebuilt Caches & Rootfs
 prebuilt-cache/

@@ -14,7 +14,7 @@ android {
     defaultConfig {
         applicationId = "dev.kryvanta.lunixis"
         minSdk = 29
-        // Required per ADR-003 so PRoot/apt/bash inside app_data_file can invoke execve() under untrusted_app_27.
+        // Pinned to 28 so PRoot/apt/bash inside app_data_file can invoke execve() under untrusted_app_27.
         @Suppress("ExpiredTargetSdkVersion")
         targetSdk = 28
         versionCode = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: 2

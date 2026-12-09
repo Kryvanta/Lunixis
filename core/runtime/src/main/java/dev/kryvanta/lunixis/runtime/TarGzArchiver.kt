@@ -3,6 +3,7 @@ package dev.kryvanta.lunixis.runtime
 
 import android.system.Os
 import java.io.BufferedInputStream
+import android.util.Log
 import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileInputStream
@@ -88,7 +89,7 @@ class TarGzArchiver {
                         }
 
                         override fun visitFileFailed(file: Path, exc: IOException): FileVisitResult {
-                            System.err.println("TarGzArchiver: skipping unreadable path $file: ${exc.message}")
+                            Log.w("TarGzArchiver", "Skipping unreadable path $file: ${exc.message}")
                             return FileVisitResult.CONTINUE
                         }
                     },
