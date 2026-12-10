@@ -17,8 +17,8 @@ android {
         // Pinned to 28 so PRoot/apt/bash inside app_data_file can invoke execve() under untrusted_app_27.
         @Suppress("ExpiredTargetSdkVersion")
         targetSdk = 28
-        versionCode = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: 3
-        versionName = (project.findProperty("versionName") as String?) ?: "0.2.1"
+        versionCode = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: 4
+        versionName = (project.findProperty("versionName") as String?) ?: "0.2.2"
 
         ndk {
             abiFilters += "arm64-v8a"
