@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.Environment
 import android.system.Os
 import dev.kryvanta.lunixis.gpu.EffectiveGpuConfig
+import dev.kryvanta.lunixis.gpu.GpuDriverMode
 import dev.kryvanta.lunixis.gpu.GpuProbe
 import dev.kryvanta.lunixis.gpu.MesaDriverInstaller
 import dev.kryvanta.lunixis.runtime.DistroCatalog
@@ -28,6 +29,7 @@ class PRootEnvironment(context: Context) {
     val rootfsDir: File
         get() = File(filesRoot, "rootfs/${activeDistro.id}")
     val sharedTmpDir: File = File(filesRoot, "tmp")
+    val shmDir: File = File(filesRoot, "shm")
     val prootTmpDir: File = File(filesRoot, "proot-tmp")
     private val runtimeLibDir: File = File(filesRoot, "lib")
     private val procFakeDir: File = File(filesRoot, "proc-fake")
@@ -39,6 +41,7 @@ class PRootEnvironment(context: Context) {
     fun ensureHostDirectories() {
         runtimeLibDir.mkdirs()
         sharedTmpDir.mkdirs()
+        shmDir.mkdirs()
         File(sharedTmpDir, ".X11-unix").mkdirs()
         prootTmpDir.mkdirs()
         procFakeDir.mkdirs()
@@ -128,7 +131,7 @@ class PRootEnvironment(context: Context) {
         }
         File(rootfsDir, "etc/profile.d/lunixis.sh").writeText(profileExports)
         writePulseAudioConfigs(settings)
-        writeDesktopConfigsAndLaunchers(settings)
+        writeDesktopConfigsAndLaunchers(settings, gpuCfg)
 
         val autostartFile = File(rootfsDir, "root/.lunixis_autostart.sh")
         if (settings.autostartScript.isNotBlank()) {
@@ -199,7 +202,7 @@ class PRootEnvironment(context: Context) {
             "-b", "${File(procFakeDir, "version").absolutePath}:/proc/version",
             "-b", "${File(procFakeDir, "vmstat").absolutePath}:/proc/vmstat",
             "-b", "${sharedTmpDir.absolutePath}:/tmp",
-            "-b", "${File(rootfsDir, "root").absolutePath}:/dev/shm",
+            "-b", "${shmDir.absolutePath}:/dev/shm",
             "-w", "/root",
         )
         if (settings.shareAndroidStorage) {
@@ -232,7 +235,7 @@ class PRootEnvironment(context: Context) {
         return buildChrootScript(
             rootfs = rootfsDir.absolutePath,
             sharedTmp = sharedTmpDir.absolutePath,
-            shmDir = File(rootfsDir, "root").absolutePath,
+            shmDir = shmDir.absolutePath,
             sdcardDir = sdcardDir,
             guestArgs = guestArgs,
             envVars = envVars,
@@ -240,6 +243,11 @@ class PRootEnvironment(context: Context) {
                 PerformanceProfile.POWER_SAVER -> 5
                 PerformanceProfile.BALANCED -> null
                 PerformanceProfile.MAX_PERFORMANCE -> -5
+            },
+            cpuAffinityMask = if (settings.performanceProfile == PerformanceProfile.MAX_PERFORMANCE) {
+                DeviceProbe.detectBigCoreHexMask().ifEmpty { null }
+            } else {
+                null
             },
         )
     }
@@ -276,14 +284,20 @@ class PRootEnvironment(context: Context) {
         add("GDK_BACKEND" to "x11")
         add("GSK_RENDERER" to "cairo")
         add("LIBGL_DRI3_DISABLE" to "1")
+        add("G_SLICE" to "always-malloc")
+        add("MALLOC_ARENA_MAX" to "2")
         if (includeOmp) {
-            add("OMP_NUM_THREADS" to effectiveOmpThreads(settings).toString())
+            val threads = effectiveOmpThreads(settings).toString()
+            add("OMP_NUM_THREADS" to threads)
+            if (gpuCfg.resolvedMode == GpuDriverMode.SOFTWARE_LLVMPIPE) {
+                add("LP_NUM_THREADS" to threads)
+            }
         }
         for ((k, v) in gpuCfg.envVars) {
             add(k to v)
         }
         if (settings.audioEnabled) {
-            add("PULSE_SERVER" to "127.0.0.1:4713")
+            add("PULSE_SERVER" to "unix:/tmp/pulse-native")
         }
         if (includeExtraEnv) {
             for ((k, v) in settings.parseExtraEnvVars()) {
@@ -455,7 +469,7 @@ class PRootEnvironment(context: Context) {
         File(pulseEtcDir, "lunixis.pa").writeText(
             "load-module module-null-sink sink_name=auto_null sink_properties=device.description=Lunixis_Audio rate=44100 format=s16le channels=2\n" +
                 "set-default-sink auto_null\n" +
-                "load-module module-native-protocol-unix auth-anonymous=1\n" +
+                "load-module module-native-protocol-unix auth-anonymous=1 socket=/tmp/pulse-native\n" +
                 "load-module module-native-protocol-tcp auth-ip-acl=127.0.0.1 auth-anonymous=1 port=4713 listen=127.0.0.1\n" +
                 "load-module module-simple-protocol-tcp rate=44100 format=s16le channels=2 source=auto_null.monitor record=true playback=false port=4714 listen=127.0.0.1\n"
         )
@@ -464,7 +478,7 @@ class PRootEnvironment(context: Context) {
             appendLine("autospawn = no")
             appendLine("enable-shm = no")
             if (settings.audioEnabled) {
-                appendLine("default-server = 127.0.0.1:4713")
+                appendLine("default-server = unix:/tmp/pulse-native")
             }
         }
         File(clientPulseDir, "client.conf").writeText(clientConf)
@@ -475,7 +489,7 @@ class PRootEnvironment(context: Context) {
         return "if command -v pulseaudio >/dev/null 2>&1; then " +
             "mkdir -p /tmp/pulse && chmod 700 /tmp/pulse; " +
             "env -u PULSE_SERVER pulseaudio --kill >/dev/null 2>&1 || true; " +
-            "rm -f /tmp/pulse/pid /tmp/pulse/native; " +
+            "rm -f /tmp/pulse-native /tmp/pulse/pid /tmp/pulse/native; " +
             "env -u PULSE_SERVER pulseaudio -n -F /etc/pulse/lunixis.pa " +
             "--daemonize=yes --exit-idle-time=-1 --disable-shm=yes " +
             "--realtime=no --high-priority=no " +
@@ -484,9 +498,10 @@ class PRootEnvironment(context: Context) {
             "fi; "
     }
 
-    private fun writeDesktopConfigsAndLaunchers(settings: LunixisSettings) {
+    private fun writeDesktopConfigsAndLaunchers(settings: LunixisSettings, gpuCfg: EffectiveGpuConfig) {
         val binDir = File(rootfsDir, "usr/local/bin").apply { mkdirs() }
         val audioEnabled = settings.audioEnabled
+        val chromiumFlags = chromiumFlagsFor(gpuCfg)
         writeAppLauncher(binDir, "lunixis-open-apps", "xfce4-appfinder", audioEnabled = audioEnabled)
         writeAppLauncher(binDir, "lunixis-open-term", "xfce4-terminal", audioEnabled = audioEnabled)
         writeAppLauncher(binDir, "lunixis-open-files", "thunar", fallbackBinary = "pcmanfm", audioEnabled = audioEnabled)
@@ -496,14 +511,15 @@ class PRootEnvironment(context: Context) {
             "lunixis-open-web",
             "chromium",
             fallbackBinary = "chromium-browser",
-            extraArgs = "--no-sandbox --disable-dev-shm-usage --disable-gpu --disable-gpu-compositing --no-first-run --test-type --password-store=basic --user-data-dir=/root/.config/chromium",
+            extraArgs = chromiumFlags,
             useExec = true,
             audioEnabled = audioEnabled,
         )
         writeAppLauncher(binDir, "lunixis-open-calc", "galculator", audioEnabled = audioEnabled)
         writeAppLauncher(binDir, "lunixis-open-tasks", "xfce4-taskmanager", audioEnabled = audioEnabled)
 
-        writeChromiumDefaults()
+        writeChromiumDefaults(chromiumFlags)
+        writeDisabledAutostartOverrides()
 
         val xfceRoot = File(rootfsDir, "root/.config/xfce4").apply { mkdirs() }
         File(xfceRoot, "helpers.rc").writeText(
@@ -545,6 +561,7 @@ class PRootEnvironment(context: Context) {
                 |    <property name="show_popup_shadow" type="bool" value="false"/>
                 |    <property name="show_dock_shadow" type="bool" value="false"/>
                 |    <property name="cycle_preview" type="bool" value="false"/>
+                |    <property name="sync_to_vblank" type="bool" value="false"/>
                 |  </property>
                 |</channel>
                 """.trimMargin() + "\n"
@@ -711,11 +728,39 @@ class PRootEnvironment(context: Context) {
         )
     }
 
-    private fun writeChromiumDefaults() {
+    private fun chromiumFlagsFor(gpuCfg: EffectiveGpuConfig): String {
+        val baseFlags = "--no-sandbox --disable-dev-shm-usage --no-first-run --test-type --password-store=basic --user-data-dir=/root/.config/chromium"
+        return if (gpuCfg.resolvedMode == GpuDriverMode.TURNIP_ZINK) {
+            "--ozone-platform=x11 --use-gl=angle --use-angle=vulkan --enable-features=Vulkan --ignore-gpu-blocklist --disable-gpu-sandbox $baseFlags"
+        } else {
+            "--disable-gpu --disable-gpu-compositing $baseFlags"
+        }
+    }
+
+    private fun writeChromiumDefaults(flags: String) {
         val chromiumCfgDir = File(rootfsDir, "etc/chromium.d").apply { mkdirs() }
         File(chromiumCfgDir, "lunixis-proot").writeText(
-            "export CHROMIUM_FLAGS=\"\${CHROMIUM_FLAGS:-} --no-sandbox --disable-dev-shm-usage --disable-gpu --disable-gpu-compositing --no-first-run --test-type --password-store=basic --user-data-dir=/root/.config/chromium\"\n"
+            "export CHROMIUM_FLAGS=\"\${CHROMIUM_FLAGS:-} $flags\"\n"
         )
+    }
+
+    private fun writeDisabledAutostartOverrides() {
+        val autostartDir = File(rootfsDir, "root/.config/autostart").apply { mkdirs() }
+        val unneededServices = listOf(
+            "xfce4-power-manager.desktop",
+            "xfce4-screensaver.desktop",
+            "light-locker.desktop",
+            "xscreensaver.desktop",
+            "at-spi-dbus-bus.desktop",
+            "nm-applet.desktop",
+            "update-notifier.desktop",
+        )
+        for (name in unneededServices) {
+            val file = File(autostartDir, name)
+            if (!file.exists()) {
+                file.writeText("[Desktop Entry]\nHidden=true\n")
+            }
+        }
     }
 
     private fun writeAppLauncher(
@@ -730,7 +775,7 @@ class PRootEnvironment(context: Context) {
         val f = File(binDir, scriptName)
         val argsPart = if (extraArgs.isNotBlank()) " $extraArgs" else ""
         val pulseExport = if (audioEnabled) {
-            "export PULSE_SERVER=\"\${PULSE_SERVER:-127.0.0.1:4713}\"\n|"
+            "export PULSE_SERVER=\"\${PULSE_SERVER:-unix:/tmp/pulse-native}\"\n|"
         } else {
             ""
         }
@@ -781,10 +826,23 @@ class PRootEnvironment(context: Context) {
 
     private fun writeFakeProcFiles() {
         writeIfMissing(File(procFakeDir, "loadavg"), "0.12 0.08 0.05 1/128 100\n")
-        writeIfMissing(
-            File(procFakeDir, "stat"),
-            "cpu  1000 0 500 50000 0 0 0 0 0 0\ncpu0 1000 0 500 50000 0 0 0 0 0 0\nintr 0\nctxt 10000\nbtime 1700000000\nprocesses 100\nprocs_running 1\nprocs_blocked 0\n"
-        )
+        val cores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
+        val statText = buildString {
+            appendLine("cpu  1000 0 500 50000 0 0 0 0 0 0")
+            for (core in 0 until cores) {
+                appendLine("cpu$core 1000 0 500 50000 0 0 0 0 0 0")
+            }
+            appendLine("intr 0")
+            appendLine("ctxt 10000")
+            appendLine("btime 1700000000")
+            appendLine("processes 100")
+            appendLine("procs_running 1")
+            appendLine("procs_blocked 0")
+        }
+        val statFile = File(procFakeDir, "stat")
+        if (!statFile.exists() || runCatching { statFile.readText() }.getOrNull() != statText) {
+            statFile.writeText(statText)
+        }
         writeIfMissing(File(procFakeDir, "uptime"), "1200.00 4000.00\n")
         writeIfMissing(
             File(procFakeDir, "version"),
@@ -875,6 +933,7 @@ class PRootEnvironment(context: Context) {
             guestArgs: List<String>,
             envVars: List<String>,
             niceLevel: Int? = null,
+            cpuAffinityMask: String? = null,
         ): String {
             val q = RootPrivilegeHelper::shellSingleQuote
             val chrootExecArgs = buildString {
@@ -889,6 +948,12 @@ class PRootEnvironment(context: Context) {
                     append(' ').append(q(arg))
                 }
             }
+            val safeMask = cpuAffinityMask?.takeIf { it.matches(Regex("[0-9a-fA-F]+")) }
+            val runChrootLine = if (safeMask != null) {
+                "if command -v taskset >/dev/null 2>&1; then taskset $safeMask $chrootExecArgs; else $chrootExecArgs; fi"
+            } else {
+                chrootExecArgs
+            }
             return buildString {
                 appendLine("ROOTFS=${q(rootfs)}")
                 appendLine("cleanup() {")
@@ -902,14 +967,14 @@ class PRootEnvironment(context: Context) {
                 appendLine("mountpoint -q \"${'$'}ROOTFS/sys\" || mount -t sysfs sysfs \"${'$'}ROOTFS/sys\"")
                 appendLine("mountpoint -q \"${'$'}ROOTFS/dev\" || mount --bind /dev \"${'$'}ROOTFS/dev\"")
                 appendLine("mountpoint -q \"${'$'}ROOTFS/dev/pts\" || mount -t devpts devpts \"${'$'}ROOTFS/dev/pts\" -o gid=5,mode=620 || mount --bind /dev/pts \"${'$'}ROOTFS/dev/pts\" || true")
-                appendLine("mountpoint -q \"${'$'}ROOTFS/dev/shm\" || mount --bind ${q(shmDir)} \"${'$'}ROOTFS/dev/shm\"")
+                appendLine("mountpoint -q \"${'$'}ROOTFS/dev/shm\" || mount -t tmpfs -o size=512M,mode=1777 tmpfs \"${'$'}ROOTFS/dev/shm\" || mount --bind ${q(shmDir)} \"${'$'}ROOTFS/dev/shm\"")
                 appendLine("mountpoint -q \"${'$'}ROOTFS/tmp\" || mount --bind ${q(sharedTmp)} \"${'$'}ROOTFS/tmp\"")
                 if (sdcardDir != null) {
                     appendLine("mkdir -p \"${'$'}ROOTFS/mnt/sdcard\"")
                     appendLine("mountpoint -q \"${'$'}ROOTFS/mnt/sdcard\" || mount --bind ${q(sdcardDir)} \"${'$'}ROOTFS/mnt/sdcard\" || true")
                 }
                 appendLine("unset LD_PRELOAD LD_LIBRARY_PATH")
-                appendLine(chrootExecArgs)
+                appendLine(runChrootLine)
             }
         }
 

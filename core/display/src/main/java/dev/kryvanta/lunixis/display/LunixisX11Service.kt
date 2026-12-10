@@ -80,6 +80,7 @@ class LunixisX11Service : Service() {
         Os.setenv("XKB_CONFIG_ROOT", xkbRoot, true)
 
         Log.i(TAG, "Starting X11 server on :0 with TMPDIR=$tmpDir XKB_CONFIG_ROOT=$xkbRoot")
+        runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_DISPLAY) }
         entryPoint = CmdEntryPoint(applicationContext, arrayOf(":0"))
         started = true
     }

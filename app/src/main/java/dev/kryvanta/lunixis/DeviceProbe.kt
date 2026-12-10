@@ -10,10 +10,13 @@ import dev.kryvanta.lunixis.gpu.GpuHardwareInfo
 import dev.kryvanta.lunixis.gpu.GpuProbe
 import dev.kryvanta.lunixis.gpu.GpuVendor
 import java.io.File
+import java.io.IOException
 import java.util.Locale
+import java.nio.file.FileVisitResult
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.Path
+import java.nio.file.SimpleFileVisitor
 import java.nio.file.attribute.BasicFileAttributes
 
 data class DeviceHardwareInfo(
@@ -121,38 +124,93 @@ object DeviceProbe {
         var cacheBytes = 0L
         var visited = 0
 
-        val stack = ArrayDeque<File>()
-        stack.addLast(filesRoot)
+        val startPath = filesRoot.toPath().toAbsolutePath().normalize()
+        runCatching {
+            Files.walkFileTree(
+                startPath,
+                object : SimpleFileVisitor<Path>() {
+                    override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
+                        if ((visited and 0xFF) == 0 && isCancelled()) {
+                            return FileVisitResult.TERMINATE
+                        }
+                        visited++
+                        if (dir in skippedDirs) {
+                            return FileVisitResult.SKIP_SUBTREE
+                        }
+                        return FileVisitResult.CONTINUE
+                    }
 
-        while (stack.isNotEmpty()) {
-            if ((visited and 0xFF) == 0 && isCancelled()) {
-                break
-            }
-            visited++
-            val current = stack.removeLast()
-            val path = current.toPath().toAbsolutePath().normalize()
-            if (path in skippedDirs) continue
+                    override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+                        if ((visited and 0xFF) == 0 && isCancelled()) {
+                            return FileVisitResult.TERMINATE
+                        }
+                        visited++
+                        if (attrs.isSymbolicLink || !attrs.isRegularFile) {
+                            return FileVisitResult.CONTINUE
+                        }
+                        val size = attrs.size()
+                        appUsed += size
+                        if (file.startsWith(rootfsPath)) {
+                            rootfsUsed += size
+                        }
+                        if (file.startsWith(aptCachePath) || file.startsWith(downloadsPath)) {
+                            cacheBytes += size
+                        }
+                        return FileVisitResult.CONTINUE
+                    }
 
-            val attrs = runCatching {
-                Files.readAttributes(path, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
-            }.getOrNull() ?: continue
-
-            if (attrs.isSymbolicLink) continue
-
-            if (attrs.isRegularFile) {
-                val size = attrs.size()
-                appUsed += size
-                if (path.startsWith(rootfsPath)) {
-                    rootfsUsed += size
-                }
-                if (path.startsWith(aptCachePath) || path.startsWith(downloadsPath)) {
-                    cacheBytes += size
-                }
-            } else if (attrs.isDirectory) {
-                current.listFiles()?.forEach { child -> stack.addLast(child) }
-            }
+                    override fun visitFileFailed(file: Path, exc: IOException): FileVisitResult =
+                        if (isCancelled()) FileVisitResult.TERMINATE else FileVisitResult.CONTINUE
+                },
+            )
         }
         return Triple(appUsed, rootfsUsed, cacheBytes)
+    }
+
+    fun detectBigCoreHexMask(): String {
+        var total = 0
+        val scores = LongArray(64)
+        var maxScore = 0L
+        for (cpu in 0 until 64) {
+            var valScore = readFirstLong(File("/sys/devices/system/cpu/cpu$cpu/cpufreq/cpuinfo_max_freq"))
+            if (valScore <= 0L) {
+                valScore = readFirstLong(File("/sys/devices/system/cpu/cpu$cpu/cpu_capacity"))
+            }
+            if (valScore <= 0L) {
+                if (!File("/sys/devices/system/cpu/cpu$cpu/online").exists()) {
+                    break
+                }
+                total++
+                continue
+            }
+            scores[cpu] = valScore
+            if (valScore > maxScore) {
+                maxScore = valScore
+            }
+            total++
+        }
+        if (total <= 2 || total > 64 || maxScore <= 0L) {
+            return ""
+        }
+        var mask = 0L
+        var bigCount = 0
+        for (i in 0 until total) {
+            if (scores[i] > 0L && scores[i] * 10L >= maxScore * 6L) {
+                mask = mask or (1L shl i)
+                bigCount++
+            }
+        }
+        if (bigCount < 2 || bigCount >= total || mask == 0L) {
+            return ""
+        }
+        return java.lang.Long.toHexString(mask)
+    }
+
+    private fun readFirstLong(file: File): Long {
+        if (!file.isFile || !file.canRead()) return 0L
+        return runCatching {
+            file.bufferedReader().use { it.readLine()?.trim()?.toLongOrNull() ?: 0L }
+        }.getOrDefault(0L)
     }
 
     fun formatBytes(bytes: Long): String {

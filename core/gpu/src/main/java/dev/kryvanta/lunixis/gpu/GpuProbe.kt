@@ -28,8 +28,13 @@ object GpuProbe {
                 hint.contains("qcom") ||
                 hint.contains("sm8") ||
                 hint.contains("sm7") ||
+                hint.contains("sm6") ||
                 hint.contains("kalama") ||
                 hint.contains("pineapple") ||
+                hint.contains("sun") ||
+                hint.contains("canoe") ||
+                hint.contains("cliffs") ||
+                hint.contains("crow") ||
                 hint.contains("taro") -> GpuVendor.ADRENO
             hint.contains("xclipse") || hint.contains("s5e") -> GpuVendor.XCLIPSE
             hint.contains("mali") || hint.contains("exynos") || hint.contains("mt") -> GpuVendor.MALI
@@ -145,6 +150,10 @@ object GpuProbe {
             "MESA_LOADER_DRIVER_OVERRIDE" to "zink",
             "GALLIUM_DRIVER" to "zink",
             "TU_DEBUG" to "noconform",
+            "MESA_NO_ERROR" to "1",
+            "ZINK_DESCRIPTORS" to "lazy",
+            "MESA_SHADER_CACHE_MAX_SIZE" to "512M",
+            "MESA_SHADER_CACHE_DIR" to "/root/.cache/mesa_shader_cache",
         )
     }
 
