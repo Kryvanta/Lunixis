@@ -3,6 +3,7 @@ package dev.kryvanta.lunixis.session
 
 import dev.kryvanta.lunixis.session.shizuku.RootPrivilegeHelper
 import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
 import java.io.EOFException
 import java.io.File
@@ -160,6 +161,7 @@ class LinuxWebHubServer(
             if (ss.isClosed) break
             try {
                 val client = ss.accept()
+                client.tcpNoDelay = true
                 client.soTimeout = 25_000
                 val p = pool
                 if (p != null && !p.isShutdown) {
@@ -451,13 +453,15 @@ class LinuxWebHubServer(
         var rem = contentLength
         try {
             FileOutputStream(tmpFile, false).use { fos ->
-                while (rem > 0) {
-                    val n = input.read(buf, 0, minOf(buf.size.toLong(), rem).toInt())
-                    if (n < 0) throw EOFException("Unexpected EOF")
-                    fos.write(buf, 0, n)
-                    rem -= n
+                BufferedOutputStream(fos, IO_BUF_SIZE).use { bos ->
+                    while (rem > 0) {
+                        val n = input.read(buf, 0, minOf(buf.size.toLong(), rem).toInt())
+                        if (n < 0) throw EOFException("Unexpected EOF")
+                        bos.write(buf, 0, n)
+                        rem -= n
+                    }
+                    bos.flush()
                 }
-                fos.flush()
             }
             if (target.exists() && !target.delete()) {
                 throw IOException("Cannot replace ${target.name}")
@@ -626,6 +630,7 @@ class LinuxWebHubServer(
         out.flush()
         socket.soTimeout = 0
         socket.tcpNoDelay = true
+        runCatching { socket.sendBufferSize = IO_BUF_SIZE }
 
         val client = WsClient(socket, out)
         wsClients.add(client)
@@ -811,7 +816,7 @@ class LinuxWebHubServer(
     companion object {
         const val DEFAULT_PORT = 8768
         const val CWD_MARKER = "__LUNIXIS_CWD__:"
-        private const val IO_BUF_SIZE = 32 * 1024
+        private const val IO_BUF_SIZE = 256 * 1024
         private const val MAX_WS_FRAME_BYTES = 256 * 1024
         private const val WS_QUEUE_CAP = 48
         private const val MAX_EXEC_BODY_BYTES = 4096L

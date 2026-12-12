@@ -7,7 +7,6 @@ import android.util.Log
 import dev.kryvanta.lunixis.runtime.TarGzExtractor
 import dev.kryvanta.lunixis.runtime.deleteTreeNoFollow
 import java.io.File
-import java.io.FileOutputStream
 import java.nio.file.Files
 
 /**
@@ -31,19 +30,18 @@ object MesaDriverInstaller {
         if (isInstalled(rootfsDir)) return true
 
         val mesaDir = File(rootfsDir, "opt/lunixis-mesa")
-        val tmpArchive = File(context.cacheDir, "mesa-turnip-zink-${System.nanoTime()}.tar.xz")
         return try {
             context.assets.open(ASSET_NAME).use { input ->
-                FileOutputStream(tmpArchive).use { output -> input.copyTo(output) }
+                if (mesaDir.exists() || Files.isSymbolicLink(mesaDir.toPath())) {
+                    deleteTreeNoFollow(mesaDir)
+                }
+                TarGzExtractor().extractStream(
+                    inputStream = input,
+                    archiveName = ASSET_NAME,
+                    targetDir = mesaDir,
+                    stripLeadingComponents = 1,
+                )
             }
-            if (mesaDir.exists() || Files.isSymbolicLink(mesaDir.toPath())) {
-                deleteTreeNoFollow(mesaDir)
-            }
-            TarGzExtractor().extract(
-                archiveFile = tmpArchive,
-                targetDir = mesaDir,
-                stripLeadingComponents = 1,
-            )
 
             val icdFile = File(mesaDir, "share/vulkan/icd.d/freedreno_icd.aarch64.json")
             if (icdFile.isFile) {
@@ -74,8 +72,6 @@ object MesaDriverInstaller {
         } catch (t: Throwable) {
             Log.e("MesaDriverInstaller", "Failed to install Mesa driver bundle", t)
             false
-        } finally {
-            tmpArchive.delete()
         }
     }
 }

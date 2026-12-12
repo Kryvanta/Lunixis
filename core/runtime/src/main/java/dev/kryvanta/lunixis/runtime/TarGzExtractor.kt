@@ -83,16 +83,36 @@ class TarGzExtractor(
         isCancelled: () -> Boolean = { false },
         stripLeadingComponents: Int = 0,
         onProgress: (ExtractProgress) -> Unit = {},
+    ): ExtractProgress = archiveFile.inputStream().use { input ->
+        extractStream(
+            inputStream = input,
+            archiveName = archiveFile.name,
+            targetDir = targetDir,
+            isCancelled = isCancelled,
+            stripLeadingComponents = stripLeadingComponents,
+            onProgress = onProgress,
+        )
+    }
+
+    fun extractStream(
+        inputStream: InputStream,
+        archiveName: String,
+        targetDir: File,
+        isCancelled: () -> Boolean = { false },
+        stripLeadingComponents: Int = 0,
+        onProgress: (ExtractProgress) -> Unit = {},
     ): ExtractProgress {
-        BufferedInputStream(archiveFile.inputStream(), 64 * 1024).use { bis ->
+        BufferedInputStream(inputStream, STREAM_BUFFER_BYTES).use { bis ->
             val tarStream: InputStream = when {
-                archiveFile.name.endsWith(".tar.xz", ignoreCase = true) ||
-                    archiveFile.name.endsWith(".txz", ignoreCase = true) -> XZInputStream(bis)
-                archiveFile.name.endsWith(".tar.gz", ignoreCase = true) ||
-                    archiveFile.name.endsWith(".tgz", ignoreCase = true) -> GZIPInputStream(bis, 64 * 1024)
+                archiveName.endsWith(".tar.xz", ignoreCase = true) ||
+                    archiveName.endsWith(".txz", ignoreCase = true) -> XZInputStream(bis)
+                archiveName.endsWith(".tar.gz", ignoreCase = true) ||
+                    archiveName.endsWith(".tgz", ignoreCase = true) -> GZIPInputStream(bis, STREAM_BUFFER_BYTES)
                 else -> bis
             }
-            return extractTarStream(tarStream, targetDir, isCancelled, stripLeadingComponents, onProgress)
+            return tarStream.use {
+                extractTarStream(it, targetDir, isCancelled, stripLeadingComponents, onProgress)
+            }
         }
     }
 
@@ -107,7 +127,7 @@ class TarGzExtractor(
         val rootPath = targetDir.toPath().toAbsolutePath().normalize()
         val realRoot = rootPath.toRealPath()
         val header = ByteArray(512)
-        val ioBuffer = ByteArray(64 * 1024)
+        val ioBuffer = ByteArray(STREAM_BUFFER_BYTES)
         var totalBytes = 0L
         var entries = 0
         var lastEntry = ""
@@ -118,7 +138,7 @@ class TarGzExtractor(
         var gnuLongLink: String? = null
         val pendingDirModes = ArrayList<Pair<File, Int>>()
 
-        BufferedInputStream(tarStream, 64 * 1024).use { gz ->
+        BufferedInputStream(tarStream, STREAM_BUFFER_BYTES).use { gz ->
             while (true) {
                 if (isCancelled()) throw IOException("Extraction cancelled")
                 val read = readFully(gz, header)
@@ -442,5 +462,9 @@ class TarGzExtractor(
             if (b != 0.toByte()) return false
         }
         return true
+    }
+
+    private companion object {
+        private const val STREAM_BUFFER_BYTES = 256 * 1024
     }
 }

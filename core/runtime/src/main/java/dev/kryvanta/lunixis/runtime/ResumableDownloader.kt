@@ -1,6 +1,7 @@
 // Lunixis. SPDX-License-Identifier: AGPL-3.0-or-later
 package dev.kryvanta.lunixis.runtime
 
+import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -86,19 +87,28 @@ class ResumableDownloader(
             onProgress(DownloadProgress(downloaded, totalBytes))
 
             conn.inputStream.use { input ->
-                FileOutputStream(partFile, append).use { output ->
-                    val buffer = ByteArray(64 * 1024)
-                    while (true) {
-                        if (cancelled.get()) {
-                            throw IOException("Download cancelled")
+                FileOutputStream(partFile, append).use { fos ->
+                    BufferedOutputStream(fos, DOWNLOAD_BUFFER_BYTES).use { output ->
+                        val buffer = ByteArray(DOWNLOAD_BUFFER_BYTES)
+                        var lastProgressNs = System.nanoTime()
+                        while (true) {
+                            if (cancelled.get()) {
+                                throw IOException("Download cancelled")
+                            }
+                            val read = input.read(buffer)
+                            if (read <= 0) break
+                            output.write(buffer, 0, read)
+                            downloaded += read
+                            val nowNs = System.nanoTime()
+                            if (nowNs - lastProgressNs >= PROGRESS_INTERVAL_NS) {
+                                lastProgressNs = nowNs
+                                onProgress(DownloadProgress(downloaded, totalBytes))
+                            }
                         }
-                        val read = input.read(buffer)
-                        if (read <= 0) break
-                        output.write(buffer, 0, read)
-                        downloaded += read
+                        output.flush()
+                        fos.fd.sync()
                         onProgress(DownloadProgress(downloaded, totalBytes))
                     }
-                    output.fd.sync()
                 }
             }
 
@@ -121,5 +131,10 @@ class ResumableDownloader(
         } finally {
             conn.disconnect()
         }
+    }
+
+    private companion object {
+        const val DOWNLOAD_BUFFER_BYTES = 256 * 1024
+        const val PROGRESS_INTERVAL_NS = 80_000_000L
     }
 }

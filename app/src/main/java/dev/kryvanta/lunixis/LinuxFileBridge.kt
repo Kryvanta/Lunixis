@@ -6,6 +6,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import dev.kryvanta.lunixis.runtime.deleteTreeNoFollow
 import dev.kryvanta.lunixis.runtime.isWithinDirectory
+import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
@@ -22,6 +23,8 @@ data class LinuxFileEntry(
  * Safe in-app file manager for exchanging files directly between Android and `<rootfs>/root`.
  */
 object LinuxFileBridge {
+
+    private const val IO_BUFFER_SIZE = 256 * 1024
 
     fun homeDir(rootfsDir: File): File = File(rootfsDir, "root").apply { mkdirs() }
 
@@ -94,8 +97,8 @@ object LinuxFileBridge {
             val input = context.contentResolver.openInputStream(uri)
                 ?: throw IllegalStateException("Cannot open selected URI")
             input.use { src ->
-                FileOutputStream(temp).use { dst ->
-                    src.copyTo(dst, bufferSize = 64 * 1024)
+                BufferedOutputStream(FileOutputStream(temp), IO_BUFFER_SIZE).use { dst ->
+                    src.copyTo(dst, bufferSize = IO_BUFFER_SIZE)
                     dst.flush()
                 }
             }
@@ -112,12 +115,12 @@ object LinuxFileBridge {
     }
 
     fun exportFileToUri(context: Context, source: File, targetUri: Uri): Result<Long> = runCatching {
-        val output = context.contentResolver.openOutputStream(targetUri)
-            ?: throw IllegalStateException("Cannot write destination URI")
         var total = 0L
         source.inputStream().use { src ->
-            output.use { dst ->
-                val buf = ByteArray(64 * 1024)
+            val output = context.contentResolver.openOutputStream(targetUri)
+                ?: throw IllegalStateException("Cannot write destination URI")
+            BufferedOutputStream(output, IO_BUFFER_SIZE).use { dst ->
+                val buf = ByteArray(IO_BUFFER_SIZE)
                 while (true) {
                     val n = src.read(buf)
                     if (n <= 0) break

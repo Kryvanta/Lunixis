@@ -7,15 +7,24 @@ import java.security.MessageDigest
 
 object Sha256Verifier {
 
+    private val HEX_CHARS = "0123456789abcdef".toCharArray()
+
     fun computeHex(input: InputStream): String {
         val digest = MessageDigest.getInstance("SHA-256")
-        val buffer = ByteArray(64 * 1024)
+        val buffer = ByteArray(256 * 1024)
         while (true) {
             val read = input.read(buffer)
             if (read <= 0) break
             digest.update(buffer, 0, read)
         }
-        return digest.digest().joinToString("") { "%02x".format(it) }
+        val hash = digest.digest()
+        val chars = CharArray(hash.size * 2)
+        for (i in hash.indices) {
+            val v = hash[i].toInt() and 0xFF
+            chars[i * 2] = HEX_CHARS[v ushr 4]
+            chars[i * 2 + 1] = HEX_CHARS[v and 0x0F]
+        }
+        return String(chars)
     }
 
     fun computeHex(file: File): String = file.inputStream().use { computeHex(it) }

@@ -2,7 +2,6 @@
 package dev.kryvanta.lunixis.runtime
 
 import android.system.Os
-import java.io.BufferedInputStream
 import android.util.Log
 import java.io.BufferedOutputStream
 import java.io.File
@@ -17,6 +16,7 @@ import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.nio.file.SimpleFileVisitor
 import java.nio.file.attribute.BasicFileAttributes
+import java.util.zip.Deflater
 import java.util.zip.GZIPOutputStream
 
 /**
@@ -39,12 +39,20 @@ class TarGzArchiver {
         if (tempOut.exists()) tempOut.delete()
 
         val rootPath = sourceDir.toPath().toAbsolutePath().normalize()
-        val ioBuf = ByteArray(32 * 1024)
+        val ioBuf = ByteArray(ARCHIVE_BUFFER_BYTES)
         val headerBuf = ByteArray(512)
         val zeroBuf = ByteArray(4096)
         var entries = 0
         try {
-            GZIPOutputStream(BufferedOutputStream(FileOutputStream(tempOut), 64 * 1024)).use { tarOut ->
+            val gzipOut = object : GZIPOutputStream(
+                BufferedOutputStream(FileOutputStream(tempOut), ARCHIVE_BUFFER_BYTES),
+                ARCHIVE_BUFFER_BYTES,
+            ) {
+                init {
+                    def.setLevel(Deflater.BEST_SPEED)
+                }
+            }
+            BufferedOutputStream(gzipOut, ARCHIVE_BUFFER_BYTES).use { tarOut ->
                 Files.walkFileTree(
                     rootPath,
                     object : SimpleFileVisitor<Path>() {
@@ -175,7 +183,7 @@ class TarGzArchiver {
         writeHeaderWithLongSupport(out, headerBuf, zeroBuf, relPath, null, '0', mode, size, mtimeSec)
 
         var remaining = size
-        BufferedInputStream(FileInputStream(file), 32 * 1024).use { fis ->
+        FileInputStream(file).use { fis ->
             while (remaining > 0L) {
                 if (isCancelled()) throw IOException("Backup cancelled")
                 val toRead = minOf(ioBuf.size.toLong(), remaining).toInt()
@@ -271,6 +279,7 @@ class TarGzArchiver {
     }
 
     private companion object {
+        const val ARCHIVE_BUFFER_BYTES = 256 * 1024
         val USTAR_MAGIC = "ustar\u000000".toByteArray(StandardCharsets.US_ASCII)
         val LONG_LINK_NAME = "././@LongLink".toByteArray(StandardCharsets.US_ASCII)
     }
