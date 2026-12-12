@@ -4,6 +4,7 @@ package dev.kryvanta.lunixis.session
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.os.Process
 import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -63,6 +64,7 @@ class AudioStreamClient(private val port: Int = 4714) {
     }
 
     private fun runLoop() {
+        runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO) }
         var consecutiveErrors = 0
         while (running) {
             val socket = Socket()
@@ -107,6 +109,7 @@ class AudioStreamClient(private val port: Int = 4714) {
 
                 try {
                     track.play()
+                    var trackPlaying = true
                     val buf = ByteArray(4096)
                     var carry = 0
                     val input = socket.getInputStream()
@@ -121,7 +124,19 @@ class AudioStreamClient(private val port: Int = 4714) {
                         val aligned = total and (PCM_FRAME_BYTES - 1).inv()
                         if (aligned > 0) {
                             onPcmChunk?.invoke(buf, aligned)
-                            if (!muted && !localPlaybackSuppressed) {
+                            if (muted || localPlaybackSuppressed) {
+                                if (trackPlaying) {
+                                    runCatching {
+                                        track.pause()
+                                        track.flush()
+                                    }
+                                    trackPlaying = false
+                                }
+                            } else {
+                                if (!trackPlaying) {
+                                    runCatching { track.play() }
+                                    trackPlaying = true
+                                }
                                 track.write(buf, 0, aligned)
                             }
                         }
