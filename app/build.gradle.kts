@@ -66,6 +66,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":suite"))
     implementation(project(":core:runtime"))
     implementation(project(":core:session"))
     implementation(project(":core:terminal"))

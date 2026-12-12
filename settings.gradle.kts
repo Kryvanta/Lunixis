@@ -31,3 +31,6 @@ include(
     ":core:gpu",
     ":app"
 )
+
+include(":suite")
+project(":suite").projectDir = file("suite/library")
