@@ -70,6 +70,8 @@
     <string name="help_sensitivity">Hệ số tốc độ di chuyển con trỏ khi dùng chế độ Touchpad.</string>
     <string name="sec_gpu_accel">Tăng tốc GPU (Turnip + Zink)</string>
     <string name="opt_gpu_driver">Trình điều khiển đồ họa</string>
+    <string name="opt_experimental_dri3">DRI3 thử nghiệm (Turnip+Zink)</string>
+    <string name="opt_experimental_dri3_desc">Cho phép truyền khung hình AHardwareBuffer trực tiếp trên Adreno Turnip+Zink. Tắt nếu app bị nhấp nháy.</string>
     <string name="btn_install_gpu_tools">Cài công cụ GPU (vulkaninfo / glxinfo)</string>
     <string name="btn_run_gpu_diag">Chạy kiểm tra GPU thật</string>
     <string name="btn_copy_output">Sao chép kết quả</string>
@@ -174,4 +176,11 @@
     <string name="seg_system">Hệ thống</string>
     <string name="seg_storage">Lưu trữ</string>
     <string name="seg_tools">Công cụ</string>
+    <string name="opt_ram_trim_exclusions">Tiến trình loại trừ khi dọn RAM</string>
+    <string name="opt_ram_trim_exclusions_placeholder">chromium, code, node</string>
+    <string name="btn_trim_ram">Dọn RAM</string>
+    <string name="btn_dismiss">Đóng</string>
+    <string name="warning_low_ram_lmk">RAM thiết bị thấp (LMK): nên đóng bớt ứng dụng Linux nặng hoặc dọn tiến trình nền để tránh bị Android dừng phiên.</string>
+    <string name="status_ram_trimmed_mb">Đã dọn tiến trình nền Linux (+%1$d MB RAM trống)</string>
+    <string name="status_ram_trimmed">Đã dọn tiến trình nền Linux để giải phóng RAM</string>
 </resources>

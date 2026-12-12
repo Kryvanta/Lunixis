@@ -89,21 +89,24 @@ class PRootEnvironment(context: Context) {
         }
 
         val policyRcFile = File(rootfsDir, "usr/sbin/policy-rc.d")
-        policyRcFile.writeText("#!/bin/sh\nexit 101\n")
-        runCatching { Os.chmod(policyRcFile.absolutePath, 0b111_101_101) }
-        policyRcFile.setExecutable(true, false)
+        val policyWrote = writeTextIfChanged(policyRcFile, "#!/bin/sh\nexit 101\n")
+        if (policyWrote || !policyRcFile.canExecute()) {
+            runCatching { Os.chmod(policyRcFile.absolutePath, 0b111_101_101) }
+            policyRcFile.setExecutable(true, false)
+        }
 
         val gtkConfig = File(rootfsDir, "root/.config/gtk-3.0/settings.ini")
-        gtkConfig.parentFile?.mkdirs()
-        gtkConfig.writeText(
+        writeTextIfChanged(
+            gtkConfig,
             "[Settings]\n" +
                 "gtk-theme-name=Arc-Dark\n" +
                 "gtk-icon-theme-name=Tango\n" +
                 "gtk-application-prefer-dark-theme=1\n" +
-                "gtk-font-name=DejaVu Sans 10\n"
+                "gtk-font-name=DejaVu Sans 10\n",
         )
 
-        File(rootfsDir, "etc/dpkg/dpkg.cfg.d/01_lunixis_fast").writeText(
+        writeTextIfChanged(
+            File(rootfsDir, "etc/dpkg/dpkg.cfg.d/01_lunixis_fast"),
             "force-unsafe-io\n" +
                 "path-exclude=/usr/share/doc/*\n" +
                 "path-exclude=/usr/share/man/*\n" +
@@ -112,16 +115,17 @@ class PRootEnvironment(context: Context) {
                 "path-exclude=/usr/share/lintian/*\n" +
                 "path-exclude=/usr/share/locale/*\n" +
                 "path-include=/usr/share/locale/en*\n" +
-                "path-include=/usr/share/locale/vi*\n"
+                "path-include=/usr/share/locale/vi*\n",
         )
 
-        File(rootfsDir, "etc/apt/apt.conf.d/99lunixis-proot").writeText(
+        writeTextIfChanged(
+            File(rootfsDir, "etc/apt/apt.conf.d/99lunixis-proot"),
             "APT::Sandbox::User \"root\";\n" +
                 "APT::Install-Recommends \"false\";\n" +
                 "Acquire::Languages \"none\";\n" +
                 "Acquire::Retries \"3\";\n" +
                 "Acquire::http::Pipeline-Depth \"5\";\n" +
-                "Dpkg::Options { \"--force-unsafe-io\"; };\n"
+                "Dpkg::Options { \"--force-unsafe-io\"; };\n",
         )
         val gpuCfg = effectiveGpuConfig(settings)
         val profileExports = buildString {
@@ -129,16 +133,18 @@ class PRootEnvironment(context: Context) {
                 appendLine("export $k=\"$v\"")
             }
         }
-        File(rootfsDir, "etc/profile.d/lunixis.sh").writeText(profileExports)
+        writeTextIfChanged(File(rootfsDir, "etc/profile.d/lunixis.sh"), profileExports)
         writePulseAudioConfigs(settings)
         writeDesktopConfigsAndLaunchers(settings, gpuCfg)
 
         val autostartFile = File(rootfsDir, "root/.lunixis_autostart.sh")
         if (settings.autostartScript.isNotBlank()) {
             val scriptBody = "#!/bin/sh\n${settings.autostartScript.trim()}\n"
-            autostartFile.writeText(scriptBody)
-            runCatching { Os.chmod(autostartFile.absolutePath, 0b111_101_101) }
-            autostartFile.setExecutable(true, false)
+            val autoWrote = writeTextIfChanged(autostartFile, scriptBody)
+            if (autoWrote || !autostartFile.canExecute()) {
+                runCatching { Os.chmod(autostartFile.absolutePath, 0b111_101_101) }
+                autostartFile.setExecutable(true, false)
+            }
         } else if (autostartFile.exists()) {
             autostartFile.delete()
         }
@@ -264,6 +270,9 @@ class PRootEnvironment(context: Context) {
         )
     }
 
+    private fun shouldDisableDri3(settings: LunixisSettings, gpuCfg: EffectiveGpuConfig): Boolean =
+        !(settings.experimentalDri3 && !settings.safeMode && gpuCfg.resolvedMode == GpuDriverMode.TURNIP_ZINK)
+
     private fun buildGuestEnv(
         settings: LunixisSettings,
         includeExtraEnv: Boolean = true,
@@ -283,7 +292,9 @@ class PRootEnvironment(context: Context) {
         add("NO_AT_BRIDGE" to "1")
         add("GDK_BACKEND" to "x11")
         add("GSK_RENDERER" to "cairo")
-        add("LIBGL_DRI3_DISABLE" to "1")
+        if (shouldDisableDri3(settings, gpuCfg)) {
+            add("LIBGL_DRI3_DISABLE" to "1")
+        }
         add("G_SLICE" to "always-malloc")
         add("MALLOC_ARENA_MAX" to "2")
         if (includeOmp) {
@@ -418,7 +429,7 @@ class PRootEnvironment(context: Context) {
     fun gpuDiagnosticCommand(settings: LunixisSettings = LunixisSettings()): List<String> = buildCommand(
         listOf(
             resolvedGuestShell(), "-c",
-            "{ echo '=== GPU ENV ==='; env | grep -E 'VK_ICD|GALLIUM|MESA|LIBGL|LD_LIBRARY|TU_DEBUG' || true; " +
+            "{ echo '=== GPU ENV ==='; env | grep -E 'VK_ICD|GALLIUM|MESA|LIBGL|LD_LIBRARY|TU_DEBUG|ZINK' || true; " +
                 "echo '=== KGSL ==='; ls -l /dev/kgsl-3d0 2>&1 || true; " +
                 "echo '=== VULKANINFO ==='; if command -v vulkaninfo >/dev/null 2>&1; then vulkaninfo --summary 2>&1 | head -n 45; else echo 'vulkaninfo not installed'; fi; " +
                 "echo '=== EGLINFO ==='; if command -v eglinfo >/dev/null 2>&1; then eglinfo -B 2>&1 | head -n 35; else echo 'eglinfo not installed'; fi; " +
@@ -464,14 +475,25 @@ class PRootEnvironment(context: Context) {
         }
     }
 
+    private fun writeTextIfChanged(file: File, content: String): Boolean {
+        file.parentFile?.mkdirs()
+        if (file.isFile) {
+            val existing = runCatching { file.readText() }.getOrNull()
+            if (existing == content) return false
+        }
+        file.writeText(content)
+        return true
+    }
+
     private fun writePulseAudioConfigs(settings: LunixisSettings) {
         val pulseEtcDir = File(rootfsDir, "etc/pulse").apply { mkdirs() }
-        File(pulseEtcDir, "lunixis.pa").writeText(
+        writeTextIfChanged(
+            File(pulseEtcDir, "lunixis.pa"),
             "load-module module-null-sink sink_name=auto_null sink_properties=device.description=Lunixis_Audio rate=44100 format=s16le channels=2\n" +
                 "set-default-sink auto_null\n" +
                 "load-module module-native-protocol-unix auth-anonymous=1 socket=/tmp/pulse-native\n" +
                 "load-module module-native-protocol-tcp auth-ip-acl=127.0.0.1 auth-anonymous=1 port=4713 listen=127.0.0.1\n" +
-                "load-module module-simple-protocol-tcp rate=44100 format=s16le channels=2 source=auto_null.monitor record=true playback=false port=4714 listen=127.0.0.1\n"
+                "load-module module-simple-protocol-tcp rate=44100 format=s16le channels=2 source=auto_null.monitor record=true playback=false port=4714 listen=127.0.0.1\n",
         )
         val clientPulseDir = File(rootfsDir, "root/.config/pulse").apply { mkdirs() }
         val clientConf = buildString {
@@ -481,7 +503,7 @@ class PRootEnvironment(context: Context) {
                 appendLine("default-server = unix:/tmp/pulse-native")
             }
         }
-        File(clientPulseDir, "client.conf").writeText(clientConf)
+        writeTextIfChanged(File(clientPulseDir, "client.conf"), clientConf)
     }
 
     private fun audioPreamble(settings: LunixisSettings): String {
@@ -501,11 +523,12 @@ class PRootEnvironment(context: Context) {
     private fun writeDesktopConfigsAndLaunchers(settings: LunixisSettings, gpuCfg: EffectiveGpuConfig) {
         val binDir = File(rootfsDir, "usr/local/bin").apply { mkdirs() }
         val audioEnabled = settings.audioEnabled
+        val disableDri3 = shouldDisableDri3(settings, gpuCfg)
         val chromiumFlags = chromiumFlagsFor(gpuCfg)
-        writeAppLauncher(binDir, "lunixis-open-apps", "xfce4-appfinder", audioEnabled = audioEnabled)
-        writeAppLauncher(binDir, "lunixis-open-term", "xfce4-terminal", audioEnabled = audioEnabled)
-        writeAppLauncher(binDir, "lunixis-open-files", "thunar", fallbackBinary = "pcmanfm", audioEnabled = audioEnabled)
-        writeAppLauncher(binDir, "lunixis-open-editor", "mousepad", audioEnabled = audioEnabled)
+        writeAppLauncher(binDir, "lunixis-open-apps", "xfce4-appfinder", audioEnabled = audioEnabled, disableDri3 = disableDri3)
+        writeAppLauncher(binDir, "lunixis-open-term", "xfce4-terminal", audioEnabled = audioEnabled, disableDri3 = disableDri3)
+        writeAppLauncher(binDir, "lunixis-open-files", "thunar", fallbackBinary = "pcmanfm", audioEnabled = audioEnabled, disableDri3 = disableDri3)
+        writeAppLauncher(binDir, "lunixis-open-editor", "mousepad", audioEnabled = audioEnabled, disableDri3 = disableDri3)
         writeAppLauncher(
             binDir,
             "lunixis-open-web",
@@ -514,21 +537,24 @@ class PRootEnvironment(context: Context) {
             extraArgs = chromiumFlags,
             useExec = true,
             audioEnabled = audioEnabled,
+            disableDri3 = disableDri3,
         )
-        writeAppLauncher(binDir, "lunixis-open-calc", "galculator", audioEnabled = audioEnabled)
-        writeAppLauncher(binDir, "lunixis-open-tasks", "xfce4-taskmanager", audioEnabled = audioEnabled)
+        writeAppLauncher(binDir, "lunixis-open-calc", "galculator", audioEnabled = audioEnabled, disableDri3 = disableDri3)
+        writeAppLauncher(binDir, "lunixis-open-tasks", "xfce4-taskmanager", audioEnabled = audioEnabled, disableDri3 = disableDri3)
 
         writeChromiumDefaults(chromiumFlags)
         writeDisabledAutostartOverrides()
 
         val xfceRoot = File(rootfsDir, "root/.config/xfce4").apply { mkdirs() }
-        File(xfceRoot, "helpers.rc").writeText(
+        writeTextIfChanged(
+            File(xfceRoot, "helpers.rc"),
             "WebBrowser=custom-WebBrowser\n" +
                 "FileManager=thunar\n" +
-                "TerminalEmulator=xfce4-terminal\n"
+                "TerminalEmulator=xfce4-terminal\n",
         )
         val helperDesktopDir = File(rootfsDir, "root/.local/share/xfce4/helpers").apply { mkdirs() }
-        File(helperDesktopDir, "custom-WebBrowser.desktop").writeText(
+        writeTextIfChanged(
+            File(helperDesktopDir, "custom-WebBrowser.desktop"),
             """
             |[Desktop Entry]
             |NoDisplay=true
@@ -540,7 +566,7 @@ class PRootEnvironment(context: Context) {
             |Icon=chromium
             |Name=Chromium Web Browser
             |X-XFCE-Commands=/usr/local/bin/lunixis-open-web
-            """.trimMargin() + "\n"
+            """.trimMargin() + "\n",
         )
 
         val panelDir = File(xfceRoot, "panel").apply { mkdirs() }
@@ -714,7 +740,8 @@ class PRootEnvironment(context: Context) {
         icon: String,
     ) {
         val dir = File(panelDir, "launcher-$pluginId").apply { mkdirs() }
-        File(dir, desktopFileName).writeText(
+        writeTextIfChanged(
+            File(dir, desktopFileName),
             """
             |[Desktop Entry]
             |Version=1.0
@@ -724,7 +751,7 @@ class PRootEnvironment(context: Context) {
             |Icon=$icon
             |Terminal=false
             |StartupNotify=false
-            """.trimMargin() + "\n"
+            """.trimMargin() + "\n",
         )
     }
 
@@ -739,8 +766,9 @@ class PRootEnvironment(context: Context) {
 
     private fun writeChromiumDefaults(flags: String) {
         val chromiumCfgDir = File(rootfsDir, "etc/chromium.d").apply { mkdirs() }
-        File(chromiumCfgDir, "lunixis-proot").writeText(
-            "export CHROMIUM_FLAGS=\"\${CHROMIUM_FLAGS:-} $flags\"\n"
+        writeTextIfChanged(
+            File(chromiumCfgDir, "lunixis-proot"),
+            "export CHROMIUM_FLAGS=\"\${CHROMIUM_FLAGS:-} $flags\"\n",
         )
     }
 
@@ -771,6 +799,7 @@ class PRootEnvironment(context: Context) {
         extraArgs: String = "",
         useExec: Boolean = false,
         audioEnabled: Boolean = true,
+        disableDri3: Boolean = true,
     ) {
         val f = File(binDir, scriptName)
         val argsPart = if (extraArgs.isNotBlank()) " $extraArgs" else ""
@@ -779,12 +808,17 @@ class PRootEnvironment(context: Context) {
         } else {
             ""
         }
+        val dri3Export = if (disableDri3) {
+            "export LIBGL_DRI3_DISABLE=1\n|"
+        } else {
+            "unset LIBGL_DRI3_DISABLE 2>/dev/null || true\n|"
+        }
         val launchLine = if (useExec) {
             """exec "${'$'}TARGET"$argsPart "${'$'}@" >/tmp/$scriptName.log 2>&1"""
         } else {
             """setsid "${'$'}TARGET"$argsPart "${'$'}@" >/tmp/$scriptName.log 2>&1 </dev/null &"""
         }
-        f.writeText(
+        val content =
             """
             |#!/bin/sh
             |export DISPLAY="${'$'}{DISPLAY:-:0}"
@@ -793,8 +827,7 @@ class PRootEnvironment(context: Context) {
             |export NO_AT_BRIDGE=1
             |export GDK_BACKEND=x11
             |export GSK_RENDERER=cairo
-            |export LIBGL_DRI3_DISABLE=1
-            |export TZ="Asia/Ho_Chi_Minh"
+            |${dri3Export}export TZ="Asia/Ho_Chi_Minh"
             |TARGET="$binary"
             |if ! command -v "${'$'}TARGET" >/dev/null 2>&1 && [ -n "$fallbackBinary" ] && command -v "$fallbackBinary" >/dev/null 2>&1; then
             |  TARGET="$fallbackBinary"
@@ -806,9 +839,10 @@ class PRootEnvironment(context: Context) {
             |echo "Missing binary: ${'$'}TARGET" >&2
             |exit 127
             """.trimMargin() + "\n"
-        )
-        runCatching { Os.chmod(f.absolutePath, 0b111_101_101) }
-        f.setExecutable(true, false)
+        if (writeTextIfChanged(f, content) || !f.canExecute()) {
+            runCatching { Os.chmod(f.absolutePath, 0b111_101_101) }
+            f.setExecutable(true, false)
+        }
     }
 
     private fun ensureSymlink(target: File, link: File) {
@@ -956,22 +990,23 @@ class PRootEnvironment(context: Context) {
             }
             return buildString {
                 appendLine("ROOTFS=${q(rootfs)}")
+                appendLine("OWNED_MOUNTS=\"\"")
                 appendLine("cleanup() {")
-                for (rel in listOf("mnt/sdcard", "tmp", "dev/shm", "dev/pts", "dev", "sys", "proc")) {
-                    appendLine("  umount -l \"${'$'}ROOTFS/$rel\" >/dev/null 2>&1 || true")
-                }
+                appendLine("  for rel in ${'$'}OWNED_MOUNTS; do")
+                appendLine("    umount -l \"${'$'}ROOTFS/${'$'}rel\" >/dev/null 2>&1 || true")
+                appendLine("  done")
                 appendLine("}")
                 appendLine("trap cleanup EXIT INT TERM")
                 appendLine("mkdir -p \"${'$'}ROOTFS/proc\" \"${'$'}ROOTFS/sys\" \"${'$'}ROOTFS/dev/pts\" \"${'$'}ROOTFS/dev/shm\" \"${'$'}ROOTFS/tmp\"")
-                appendLine("mountpoint -q \"${'$'}ROOTFS/proc\" || mount -t proc proc \"${'$'}ROOTFS/proc\"")
-                appendLine("mountpoint -q \"${'$'}ROOTFS/sys\" || mount -t sysfs sysfs \"${'$'}ROOTFS/sys\"")
-                appendLine("mountpoint -q \"${'$'}ROOTFS/dev\" || mount --bind /dev \"${'$'}ROOTFS/dev\"")
-                appendLine("mountpoint -q \"${'$'}ROOTFS/dev/pts\" || mount -t devpts devpts \"${'$'}ROOTFS/dev/pts\" -o gid=5,mode=620 || mount --bind /dev/pts \"${'$'}ROOTFS/dev/pts\" || true")
-                appendLine("mountpoint -q \"${'$'}ROOTFS/dev/shm\" || mount -t tmpfs -o size=512M,mode=1777 tmpfs \"${'$'}ROOTFS/dev/shm\" || mount --bind ${q(shmDir)} \"${'$'}ROOTFS/dev/shm\"")
-                appendLine("mountpoint -q \"${'$'}ROOTFS/tmp\" || mount --bind ${q(sharedTmp)} \"${'$'}ROOTFS/tmp\"")
+                appendLine("if ! mountpoint -q \"${'$'}ROOTFS/proc\"; then mount -t proc proc \"${'$'}ROOTFS/proc\" && OWNED_MOUNTS=\"proc ${'$'}OWNED_MOUNTS\"; fi")
+                appendLine("if ! mountpoint -q \"${'$'}ROOTFS/sys\"; then mount -t sysfs sysfs \"${'$'}ROOTFS/sys\" && OWNED_MOUNTS=\"sys ${'$'}OWNED_MOUNTS\"; fi")
+                appendLine("if ! mountpoint -q \"${'$'}ROOTFS/dev\"; then mount --bind /dev \"${'$'}ROOTFS/dev\" && OWNED_MOUNTS=\"dev ${'$'}OWNED_MOUNTS\"; fi")
+                appendLine("if ! mountpoint -q \"${'$'}ROOTFS/dev/pts\"; then (mount -t devpts devpts \"${'$'}ROOTFS/dev/pts\" -o gid=5,mode=620 || mount --bind /dev/pts \"${'$'}ROOTFS/dev/pts\") && OWNED_MOUNTS=\"dev/pts ${'$'}OWNED_MOUNTS\" || true; fi")
+                appendLine("if ! mountpoint -q \"${'$'}ROOTFS/dev/shm\"; then (mount -t tmpfs -o size=512M,mode=1777 tmpfs \"${'$'}ROOTFS/dev/shm\" || mount --bind ${q(shmDir)} \"${'$'}ROOTFS/dev/shm\") && OWNED_MOUNTS=\"dev/shm ${'$'}OWNED_MOUNTS\"; fi")
+                appendLine("if ! mountpoint -q \"${'$'}ROOTFS/tmp\"; then mount --bind ${q(sharedTmp)} \"${'$'}ROOTFS/tmp\" && OWNED_MOUNTS=\"tmp ${'$'}OWNED_MOUNTS\"; fi")
                 if (sdcardDir != null) {
                     appendLine("mkdir -p \"${'$'}ROOTFS/mnt/sdcard\"")
-                    appendLine("mountpoint -q \"${'$'}ROOTFS/mnt/sdcard\" || mount --bind ${q(sdcardDir)} \"${'$'}ROOTFS/mnt/sdcard\" || true")
+                    appendLine("if ! mountpoint -q \"${'$'}ROOTFS/mnt/sdcard\"; then mount --bind ${q(sdcardDir)} \"${'$'}ROOTFS/mnt/sdcard\" && OWNED_MOUNTS=\"mnt/sdcard ${'$'}OWNED_MOUNTS\" || true; fi")
                 }
                 appendLine("unset LD_PRELOAD LD_LIBRARY_PATH")
                 appendLine(runChrootLine)

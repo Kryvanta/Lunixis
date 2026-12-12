@@ -59,6 +59,7 @@ data class LunixisSettings(
     val autoBootSeconds: Int = 0,
     val safeMode: Boolean = false,
     val gpuDriverMode: GpuDriverMode = GpuDriverMode.AUTO,
+    val experimentalDri3: Boolean = false,
     val audioEnabled: Boolean = true,
     val shareAndroidStorage: Boolean = false,
     val executionBackend: ExecutionBackend = ExecutionBackend.PROOT,
@@ -67,6 +68,7 @@ data class LunixisSettings(
     val showStatsOverlay: Boolean = false,
     val externalDisplayEnabled: Boolean = true,
     val autostartScript: String = "",
+    val ramTrimExclusions: String = "",
     val desktopEnvironment: DesktopEnvironment = DesktopEnvironment.XFCE4,
 ) {
     fun effectiveBootTarget(): BootTarget = when (defaultBootPolicy) {
@@ -115,9 +117,19 @@ data class LunixisSettings(
         return extraProotArgs.trim().split(WHITESPACE_REGEX).filter { it.isNotEmpty() }
     }
 
+    fun parseRamTrimExclusions(): List<String> {
+        if (ramTrimExclusions.isBlank()) return emptyList()
+        return ramTrimExclusions.split(EXCLUSION_SPLIT_REGEX)
+            .map { it.trim().lowercase() }
+            .filter { it.isNotEmpty() && it.matches(EXCLUSION_TOKEN_REGEX) }
+            .distinct()
+    }
+
     companion object {
         private val ENV_KEY_REGEX = Regex("[A-Za-z_][A-Za-z0-9_]*")
         private val WHITESPACE_REGEX = Regex("\\s+")
+        private val EXCLUSION_SPLIT_REGEX = Regex("[,;\\s]+")
+        private val EXCLUSION_TOKEN_REGEX = Regex("[a-z0-9._-]+")
 
         fun recommended(): LunixisSettings = LunixisSettings()
     }
@@ -148,6 +160,7 @@ class LunixisSettingsStore(context: Context) {
             autoBootSeconds = prefs.getInt(KEY_AUTOBOOT_SEC, 0).let { if (it in listOf(0, 3, 5)) it else 0 },
             safeMode = prefs.getBoolean(KEY_SAFE_MODE, false),
             gpuDriverMode = enumValueOrDefault(prefs.getString(KEY_GPU_DRIVER_MODE, null), GpuDriverMode.AUTO),
+            experimentalDri3 = prefs.getBoolean(KEY_EXPERIMENTAL_DRI3, false),
             audioEnabled = prefs.getBoolean(KEY_AUDIO_ENABLED, true),
             shareAndroidStorage = prefs.getBoolean(KEY_SHARE_STORAGE, false),
             executionBackend = enumValueOrDefault(prefs.getString(KEY_EXECUTION_BACKEND, null), ExecutionBackend.PROOT),
@@ -157,6 +170,7 @@ class LunixisSettingsStore(context: Context) {
             showStatsOverlay = prefs.getBoolean(KEY_SHOW_STATS, false),
             externalDisplayEnabled = prefs.getBoolean(KEY_EXT_DISPLAY, true),
             autostartScript = prefs.getString(KEY_AUTOSTART_SCRIPT, "") ?: "",
+            ramTrimExclusions = prefs.getString(KEY_RAM_TRIM_EXCLUSIONS, "") ?: "",
             desktopEnvironment = enumValueOrDefault(prefs.getString(KEY_DESKTOP_ENV, null), DesktopEnvironment.XFCE4),
         )
     }
@@ -179,6 +193,7 @@ class LunixisSettingsStore(context: Context) {
             .putInt(KEY_AUTOBOOT_SEC, settings.autoBootSeconds)
             .putBoolean(KEY_SAFE_MODE, settings.safeMode)
             .putString(KEY_GPU_DRIVER_MODE, settings.gpuDriverMode.name)
+            .putBoolean(KEY_EXPERIMENTAL_DRI3, settings.experimentalDri3)
             .putBoolean(KEY_AUDIO_ENABLED, settings.audioEnabled)
             .putBoolean(KEY_SHARE_STORAGE, settings.shareAndroidStorage)
             .putString(KEY_EXECUTION_BACKEND, settings.executionBackend.name)
@@ -187,6 +202,7 @@ class LunixisSettingsStore(context: Context) {
             .putBoolean(KEY_SHOW_STATS, settings.showStatsOverlay)
             .putBoolean(KEY_EXT_DISPLAY, settings.externalDisplayEnabled)
             .putString(KEY_AUTOSTART_SCRIPT, settings.autostartScript)
+            .putString(KEY_RAM_TRIM_EXCLUSIONS, settings.ramTrimExclusions)
             .putString(KEY_DESKTOP_ENV, settings.desktopEnvironment.name)
             .apply()
     }
@@ -213,6 +229,7 @@ class LunixisSettingsStore(context: Context) {
         const val KEY_AUTOBOOT_SEC = "autoboot_seconds"
         const val KEY_SAFE_MODE = "safe_mode"
         const val KEY_GPU_DRIVER_MODE = "gpu_driver_mode"
+        const val KEY_EXPERIMENTAL_DRI3 = "experimental_dri3"
         const val KEY_AUDIO_ENABLED = "audio_enabled"
         const val KEY_SHARE_STORAGE = "share_android_storage"
         const val KEY_EXECUTION_BACKEND = "execution_backend"
@@ -221,6 +238,7 @@ class LunixisSettingsStore(context: Context) {
         const val KEY_SHOW_STATS = "show_stats_overlay"
         const val KEY_EXT_DISPLAY = "external_display_enabled"
         const val KEY_AUTOSTART_SCRIPT = "autostart_script"
+        const val KEY_RAM_TRIM_EXCLUSIONS = "ram_trim_exclusions"
         const val KEY_DESKTOP_ENV = "desktop_environment"
     }
 }

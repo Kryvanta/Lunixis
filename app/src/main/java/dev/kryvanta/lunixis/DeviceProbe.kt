@@ -19,6 +19,15 @@ import java.nio.file.Path
 import java.nio.file.SimpleFileVisitor
 import java.nio.file.attribute.BasicFileAttributes
 
+data class VirtualizationCapabilities(
+    val avfFeature: Boolean = false,
+    val avfVmSupported: Boolean = false,
+    val avfProtectedVmSupported: Boolean = false,
+    val hypervisorVersion: String = "",
+    val kvmDevicePresent: Boolean = false,
+    val kvmDirectReadWrite: Boolean = false,
+)
+
 data class DeviceHardwareInfo(
     val model: String,
     val manufacturer: String,
@@ -36,6 +45,7 @@ data class DeviceHardwareInfo(
         kgslReadWrite = false,
         recommendedMode = GpuDriverMode.SOFTWARE_LLVMPIPE,
     ),
+    val virtInfo: VirtualizationCapabilities = VirtualizationCapabilities(),
 )
 
 data class StorageStats(
@@ -65,8 +75,41 @@ object DeviceProbe {
             availRamBytes = memInfo.availMem,
             kernelVersion = System.getProperty("os.version") ?: "",
             gpuInfo = GpuProbe.detectHardware(),
+            virtInfo = detectVirtualization(context),
         )
     }
+
+    private fun detectVirtualization(context: Context): VirtualizationCapabilities {
+        val avfFeature = runCatching {
+            context.packageManager.hasSystemFeature("android.software.virtualization_framework")
+        }.getOrDefault(false)
+        val vmSupported = readBoolSystemProperty("ro.boot.hypervisor.vm.supported")
+        val protectedSupported = readBoolSystemProperty("ro.boot.hypervisor.protected_vm.supported")
+        val hvVersion = readSystemProperty("ro.boot.hypervisor.version")
+        val kvmFile = File("/dev/kvm")
+        val kvmPresent = kvmFile.exists()
+        val kvmRw = kvmPresent && kvmFile.canRead() && kvmFile.canWrite()
+        return VirtualizationCapabilities(
+            avfFeature = avfFeature,
+            avfVmSupported = vmSupported,
+            avfProtectedVmSupported = protectedSupported,
+            hypervisorVersion = hvVersion,
+            kvmDevicePresent = kvmPresent,
+            kvmDirectReadWrite = kvmRw,
+        )
+    }
+
+    private fun readBoolSystemProperty(key: String): Boolean {
+        val value = readSystemProperty(key).trim()
+        return value == "1" || value.equals("true", ignoreCase = true)
+    }
+
+    private fun readSystemProperty(key: String): String =
+        runCatching {
+            val spClass = Class.forName("android.os.SystemProperties")
+            val method = spClass.getMethod("get", String::class.java, String::class.java)
+            (method.invoke(null, key, "") as? String)?.trim().orEmpty()
+        }.getOrDefault("")
 
     fun readFastStorageStats(prootEnv: PRootEnvironment): StorageStats {
         val root = prootEnv.filesRoot

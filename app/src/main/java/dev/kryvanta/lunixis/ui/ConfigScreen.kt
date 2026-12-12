@@ -796,6 +796,26 @@ private fun AdvancedTabContent(
                     shape = RoundedCornerShape(SuiteRadius.Small),
                     modifier = Modifier.fillMaxWidth(),
                 )
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = stringResource(R.string.opt_ram_trim_exclusions),
+                    color = SuiteColors.TextPrimary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                OutlinedTextField(
+                    value = draft.ramTrimExclusions,
+                    onValueChange = {
+                        onFocus("ram_trim_exclusions")
+                        onUpdate(draft.copy(ramTrimExclusions = it))
+                    },
+                    placeholder = { Text(stringResource(R.string.opt_ram_trim_exclusions_placeholder), color = SuiteColors.TextSubtle, fontSize = 12.sp) },
+                    singleLine = true,
+                    colors = suiteTextFieldColors(),
+                    shape = RoundedCornerShape(SuiteRadius.Small),
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
     }
@@ -1148,11 +1168,30 @@ private fun ToolsTabContent(
         safeMode = draft.safeMode,
     )
 
+    val virt = hardwareInfo.virtInfo
+    val avfLabel = when {
+        virt.avfProtectedVmSupported -> "AVF pKVM"
+        virt.avfVmSupported || virt.avfFeature -> "AVF VM"
+        else -> "No AVF"
+    }
+    val kvmLabel = when {
+        virt.kvmDirectReadWrite -> "/dev/kvm rw"
+        virt.kvmDevicePresent -> "/dev/kvm present"
+        else -> "No KVM"
+    }
+    val virtSummary = if (virt.hypervisorVersion.isNotBlank()) {
+        "$avfLabel (${virt.hypervisorVersion}) | $kvmLabel"
+    } else {
+        "$avfLabel | $kvmLabel"
+    }
+
     SuiteSectionLabel(stringResource(R.string.sec_gpu_accel))
     SuiteCard(cornerRadius = SuiteRadius.Card, padding = 14.dp) {
         InfoLine("GPU", hardwareInfo.gpuInfo.deviceLabel)
         SuiteDivider()
         InfoLine("Driver", "${resolvedGpu.summary} (${if (mesaInstalled) "Mesa ready" else "Auto unpack"})")
+        SuiteDivider()
+        InfoLine("AVF / KVM", virtSummary)
         if (resolvedGpu.warning != null) {
             Text(
                 text = resolvedGpu.warning ?: "",
@@ -1182,6 +1221,22 @@ private fun ToolsTabContent(
                             onUpdate(draft.copy(gpuDriverMode = it))
                         },
                     )
+                },
+            )
+            SuiteSettingRow(
+                title = stringResource(R.string.opt_experimental_dri3),
+                subtitle = stringResource(R.string.opt_experimental_dri3_desc),
+                selected = selectedKey == "experimental_dri3",
+                onSelect = {
+                    val next = !draft.experimentalDri3
+                    onFocus("experimental_dri3")
+                    onUpdate(draft.copy(experimentalDri3 = next))
+                },
+                control = {
+                    SuiteToggle(draft.experimentalDri3) {
+                        onFocus("experimental_dri3")
+                        onUpdate(draft.copy(experimentalDri3 = it))
+                    }
                 },
             )
             SuiteSettingRow(

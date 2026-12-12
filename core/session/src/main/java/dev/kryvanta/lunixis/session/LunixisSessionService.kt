@@ -19,6 +19,11 @@ import androidx.core.app.NotificationCompat
  */
 class LunixisSessionService : Service() {
 
+    private var activeTitle: String = "Lunixis"
+    private var activeSubtitle: String = "Session running"
+    @Volatile
+    private var lowRamNoticeShown: Boolean = false
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -30,8 +35,12 @@ class LunixisSessionService : Service() {
                 return START_NOT_STICKY
             }
             else -> {
+                activeInstance = this
                 val title = intent?.getStringExtra(EXTRA_TITLE) ?: "Lunixis"
                 val subtitle = intent?.getStringExtra(EXTRA_SUBTITLE) ?: "Session running"
+                activeTitle = title
+                activeSubtitle = subtitle
+                lowRamNoticeShown = false
                 ensureChannel()
                 val notification = buildNotification(title, subtitle)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -48,7 +57,48 @@ class LunixisSessionService : Service() {
         return START_STICKY
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        val critical = level == TRIM_MEMORY_RUNNING_CRITICAL || level >= TRIM_MEMORY_MODERATE
+        val low = level == TRIM_MEMORY_RUNNING_LOW || level == TRIM_MEMORY_BACKGROUND
+        if (critical || low) {
+            handleMemoryPressure(level, critical)
+        }
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        handleMemoryPressure(TRIM_MEMORY_COMPLETE, critical = true)
+    }
+
+    private fun handleMemoryPressure(level: Int, critical: Boolean) {
+        onMemoryPressure?.invoke(level, critical)
+        if (!critical) return
+        val manager = getSystemService(NotificationManager::class.java) ?: return
+        val warningSubtitle = if (activeSubtitle.contains("Low host RAM")) {
+            activeSubtitle
+        } else {
+            "$activeSubtitle | Low host RAM"
+        }
+        lowRamNoticeShown = true
+        runCatching {
+            manager.notify(NOTIFICATION_ID, buildNotification(activeTitle, warningSubtitle))
+        }
+    }
+
+    private fun clearLowMemorySubtitle() {
+        if (!lowRamNoticeShown) return
+        lowRamNoticeShown = false
+        val manager = getSystemService(NotificationManager::class.java) ?: return
+        runCatching {
+            manager.notify(NOTIFICATION_ID, buildNotification(activeTitle, activeSubtitle))
+        }
+    }
+
     override fun onDestroy() {
+        if (activeInstance === this) {
+            activeInstance = null
+        }
         stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()
     }
@@ -113,7 +163,17 @@ class LunixisSessionService : Service() {
         const val EXTRA_SUBTITLE = "extra_subtitle"
 
         @Volatile
+        private var activeInstance: LunixisSessionService? = null
+
+        @Volatile
         var onStopRequested: (() -> Unit)? = null
+
+        @Volatile
+        var onMemoryPressure: ((level: Int, critical: Boolean) -> Unit)? = null
+
+        fun clearMemoryPressureNotice() {
+            activeInstance?.clearLowMemorySubtitle()
+        }
 
         fun start(context: Context, title: String, subtitle: String) {
             val intent = Intent(context, LunixisSessionService::class.java).apply {

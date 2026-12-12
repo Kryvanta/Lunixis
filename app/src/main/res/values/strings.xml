@@ -70,6 +70,8 @@
     <string name="help_sensitivity">Multiplier applied to relative Touchpad pointer movement.</string>
     <string name="sec_gpu_accel">GPU Acceleration (Turnip + Zink)</string>
     <string name="opt_gpu_driver">Graphics driver mode</string>
+    <string name="opt_experimental_dri3">Experimental DRI3 (Turnip+Zink)</string>
+    <string name="opt_experimental_dri3_desc">Allows zero-copy AHardwareBuffer frames on Adreno Turnip+Zink. Turn off if apps flicker.</string>
     <string name="btn_install_gpu_tools">Install GPU tools (vulkaninfo / glxinfo)</string>
     <string name="btn_run_gpu_diag">Run real GPU diagnostic</string>
     <string name="btn_copy_output">Copy output</string>
@@ -174,4 +176,11 @@
     <string name="seg_system">System</string>
     <string name="seg_storage">Storage</string>
     <string name="seg_tools">Tools</string>
+    <string name="opt_ram_trim_exclusions">RAM trim exclusions</string>
+    <string name="opt_ram_trim_exclusions_placeholder">chromium, code, node</string>
+    <string name="btn_trim_ram">Trim RAM</string>
+    <string name="btn_dismiss">Dismiss</string>
+    <string name="warning_low_ram_lmk">Low host RAM (LMK): close heavy Linux apps or trim background renderers to prevent Android from stopping the session.</string>
+    <string name="status_ram_trimmed_mb">Trimmed Linux background processes (+%1$d MB free RAM)</string>
+    <string name="status_ram_trimmed">Trimmed Linux background processes to free RAM</string>
 </resources>

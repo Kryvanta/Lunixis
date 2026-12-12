@@ -85,8 +85,13 @@ fun DesktopScreen(
     x11State: X11State,
     settings: LunixisSettings,
     statusMessage: String?,
+    toastMessage: String? = null,
     isAudioMuted: Boolean = false,
     webStreamActive: Boolean = false,
+    memoryPressureWarning: String? = null,
+    onMemoryPressureSample: (MemoryPressure) -> Unit = {},
+    onTrimBackgroundMemory: () -> Unit = {},
+    onDismissMemoryPressureWarning: () -> Unit = {},
     onStopWebStream: () -> Unit = {},
     onTogglePointerMode: () -> Unit,
     onToggleMute: () -> Unit = {},
@@ -106,6 +111,7 @@ fun DesktopScreen(
     var cursorViewPos by remember { mutableStateOf<Pair<Float, Float>?>(null) }
     var hudText by remember { mutableStateOf<String?>(null) }
     var hudThermalState by remember { mutableStateOf(ThermalState.NORMAL) }
+    var hudMemoryPressure by remember { mutableStateOf(MemoryPressure.NORMAL) }
 
     val ext = if (settings.externalDisplayEnabled) externalDisplay else null
     val activeExternal = ext != null
@@ -118,16 +124,25 @@ fun DesktopScreen(
         onDispose { hostView.keepScreenOn = previous }
     }
 
-    LaunchedEffect(settings.showStatsOverlay) {
+    LaunchedEffect(settings.showStatsOverlay, x11State) {
         if (!settings.showStatsOverlay) {
             hudText = null
             hudThermalState = ThermalState.NORMAL
-            return@LaunchedEffect
+            hudMemoryPressure = MemoryPressure.NORMAL
+            if (x11State !is X11State.Running) return@LaunchedEffect
+            while (true) {
+                val snap = withContext(Dispatchers.IO) { SystemStatsMonitor.sample(context) }
+                onMemoryPressureSample(SystemStatsMonitor.memoryPressure(snap))
+                delay(4000L)
+            }
         }
         while (true) {
             val snap = withContext(Dispatchers.IO) { SystemStatsMonitor.sample(context) }
             hudText = SystemStatsMonitor.formatHudLine(snap)
             hudThermalState = SystemStatsMonitor.thermalState(snap.cpuTempC)
+            val pressure = SystemStatsMonitor.memoryPressure(snap)
+            hudMemoryPressure = pressure
+            onMemoryPressureSample(pressure)
             delay(2000L)
         }
     }
@@ -377,10 +392,10 @@ fun DesktopScreen(
             }
 
             if (hudText != null && x11State is X11State.Running) {
-                val hudColor = when (hudThermalState) {
-                    ThermalState.HOT -> SuiteColors.Error
-                    ThermalState.WARM -> SuiteColors.Warn
-                    ThermalState.NORMAL -> SuiteColors.Success
+                val hudColor = when {
+                    hudThermalState == ThermalState.HOT || hudMemoryPressure == MemoryPressure.CRITICAL -> SuiteColors.Error
+                    hudThermalState == ThermalState.WARM || hudMemoryPressure == MemoryPressure.MODERATE -> SuiteColors.Warn
+                    else -> SuiteColors.Success
                 }
                 Text(
                     text = hudText ?: "",
@@ -394,6 +409,65 @@ fun DesktopScreen(
                         .background(SuiteColors.Surface)
                         .border(1.dp, SuiteColors.Border, RoundedCornerShape(8.dp))
                         .padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+            }
+
+            if (memoryPressureWarning != null && x11State is X11State.Running) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 36.dp, start = 12.dp, end = 12.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(SuiteColors.Surface)
+                        .border(1.dp, SuiteColors.Error, RoundedCornerShape(8.dp))
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                ) {
+                    Text(
+                        text = memoryPressureWarning,
+                        color = SuiteColors.Error,
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    Text(
+                        text = stringResource(R.string.btn_trim_ram),
+                        color = SuiteColors.Accent,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(SuiteColors.Accent.copy(alpha = 0.16f))
+                            .clickable { onTrimBackgroundMemory() }
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.btn_dismiss),
+                        color = SuiteColors.TextMuted,
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable { onDismissMemoryPressureWarning() }
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                    )
+                }
+            }
+
+            if (toastMessage != null && x11State is X11State.Running) {
+                Text(
+                    text = toastMessage,
+                    color = SuiteColors.Success,
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(SuiteColors.Surface)
+                        .border(1.dp, SuiteColors.Success.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
                 )
             }
 

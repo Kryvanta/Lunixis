@@ -15,12 +15,20 @@ enum class ThermalState {
     HOT,
 }
 
+enum class MemoryPressure {
+    NORMAL,
+    MODERATE,
+    CRITICAL,
+}
+
 data class SystemStatsSnapshot(
     val ramUsedMb: Long,
     val ramTotalMb: Long,
     val cpuFreqMhz: Int,
     val cpuTempC: Float?,
     val batteryPct: Int?,
+    val ramAvailMb: Long = (ramTotalMb - ramUsedMb).coerceAtLeast(0L),
+    val lowMemory: Boolean = false,
 )
 
 /**
@@ -37,15 +45,30 @@ object SystemStatsMonitor {
         }
     }
 
+    fun memoryPressure(snapshot: SystemStatsSnapshot): MemoryPressure {
+        if (snapshot.lowMemory) return MemoryPressure.CRITICAL
+        if (snapshot.ramAvailMb in 1L..384L) return MemoryPressure.CRITICAL
+        if (snapshot.ramTotalMb > 0L) {
+            if (snapshot.ramAvailMb * 100L <= snapshot.ramTotalMb * 10L) return MemoryPressure.CRITICAL
+            if (snapshot.ramAvailMb * 100L <= snapshot.ramTotalMb * 20L) return MemoryPressure.MODERATE
+        }
+        if (snapshot.ramAvailMb in 1L..768L) return MemoryPressure.MODERATE
+        return MemoryPressure.NORMAL
+    }
+
     fun sample(context: Context): SystemStatsSnapshot {
         val am = context.getSystemService(ActivityManager::class.java)
         val memInfo = ActivityManager.MemoryInfo()
         var ramTotalMb = 0L
         var ramUsedMb = 0L
+        var ramAvailMb = 0L
+        var lowMemory = false
         if (am != null) {
             am.getMemoryInfo(memInfo)
             ramTotalMb = memInfo.totalMem / (1024L * 1024L)
-            ramUsedMb = ((memInfo.totalMem - memInfo.availMem).coerceAtLeast(0L)) / (1024L * 1024L)
+            ramAvailMb = (memInfo.availMem.coerceAtLeast(0L)) / (1024L * 1024L)
+            ramUsedMb = (ramTotalMb - ramAvailMb).coerceAtLeast(0L)
+            lowMemory = memInfo.lowMemory
         }
 
         val freqMhz = readCpuFreqMhz()
@@ -64,20 +87,25 @@ object SystemStatsMonitor {
             cpuFreqMhz = freqMhz,
             cpuTempC = tempC,
             batteryPct = batteryPct,
+            ramAvailMb = ramAvailMb,
+            lowMemory = lowMemory,
         )
     }
 
     private fun readCpuFreqMhz(): Int {
         val paths = listOf(
+            "/sys/devices/system/cpu/cpu7/cpufreq/scaling_cur_freq",
+            "/sys/devices/system/cpu/cpu6/cpufreq/scaling_cur_freq",
             "/sys/devices/system/cpu/cpu4/cpufreq/scaling_cur_freq",
             "/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq",
         )
+        var peakMhz = 0
         for (path in paths) {
             val raw = runCatching { File(path).readText() }.getOrNull() ?: continue
             val mhz = parseKhzToMhz(raw)
-            if (mhz > 0) return mhz
+            if (mhz > peakMhz) peakMhz = mhz
         }
-        return 0
+        return peakMhz
     }
 
     internal fun parseKhzToMhz(raw: String?): Int {
@@ -106,6 +134,10 @@ object SystemStatsMonitor {
             parts.add("${snapshot.batteryPct}%")
         }
         val base = if (parts.isEmpty()) "Lunixis HUD" else parts.joinToString(" | ")
-        return if (thermalState(snapshot.cpuTempC) == ThermalState.HOT) "$base [HOT]" else base
+        val flags = buildString {
+            if (thermalState(snapshot.cpuTempC) == ThermalState.HOT) append(" [HOT]")
+            if (memoryPressure(snapshot) == MemoryPressure.CRITICAL) append(" [LOW RAM]")
+        }
+        return "$base$flags"
     }
 }

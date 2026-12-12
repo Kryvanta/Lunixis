@@ -4,6 +4,7 @@ package dev.kryvanta.lunixis
 import android.app.Application
 import android.content.Context
 import android.net.Uri
+import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.termux.terminal.TerminalSession
@@ -25,6 +26,7 @@ import dev.kryvanta.lunixis.session.shizuku.PrivilegeTier
 import dev.kryvanta.lunixis.session.shizuku.RootPrivilegeHelper
 import dev.kryvanta.lunixis.session.shizuku.ShizukuManager
 import dev.kryvanta.lunixis.session.shizuku.ShizukuState
+import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import kotlinx.coroutines.CancellationException
@@ -181,6 +183,12 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
     private val _webHubPin = MutableStateFlow<String?>(null)
     val webHubPin: StateFlow<String?> = _webHubPin.asStateFlow()
 
+    private val _memoryPressureWarning = MutableStateFlow<String?>(null)
+    val memoryPressureWarning: StateFlow<String?> = _memoryPressureWarning.asStateFlow()
+
+    private val _desktopToast = MutableStateFlow<String?>(null)
+    val desktopToast: StateFlow<String?> = _desktopToast.asStateFlow()
+
     private var webHubServer: LinuxWebHubServer? = null
     private val mdnsAdvertiser = MdnsAdvertiser(application)
 
@@ -207,6 +215,9 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
     private var openTerminalJob: Job? = null
     private val cancelBoot = AtomicBoolean(false)
     private val stoppingSession = AtomicBoolean(false)
+    private val trimmingRam = AtomicBoolean(false)
+    @Volatile
+    private var memoryWarningDismissedAtMs = 0L
     private var activeDesktopSession: ActiveDesktopSession? = null
     @Volatile
     private var lastPreparedWebHubKey: Triple<String, Boolean, Boolean>? = null
@@ -214,6 +225,13 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
     init {
         LunixisSessionService.onStopRequested = {
             stopDesktopSession()
+        }
+        LunixisSessionService.onMemoryPressure = { _, critical ->
+            if (critical) {
+                lastPreparedWebHubKey = null
+                _memoryPressureWarning.value =
+                    getApplication<Application>().getString(R.string.warning_low_ram_lmk)
+            }
         }
         viewModelScope.launch {
             externalDisplayDetector.externalDisplays().collect { info ->
@@ -404,6 +422,7 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun stopWebDesktopStream() {
+        audioClient.localPlaybackSuppressed = false
         x11Controller.stopWebStream()
     }
 
@@ -597,6 +616,8 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
         }
 
         cancelBoot.set(false)
+        _memoryPressureWarning.value = null
+        _desktopToast.value = null
         val isTerminal = target == BootTarget.TERMINAL
         val initialSteps = if (isTerminal) {
             listOf(
@@ -937,9 +958,92 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
         saveSettings(_settings.value.copy(pointerMode = next))
     }
 
+    fun dismissMemoryPressureWarning() {
+        memoryWarningDismissedAtMs = SystemClock.elapsedRealtime()
+        _memoryPressureWarning.value = null
+    }
+
+    fun reportMemoryPressure(pressure: MemoryPressure) {
+        when (pressure) {
+            MemoryPressure.CRITICAL -> {
+                val now = SystemClock.elapsedRealtime()
+                if (_memoryPressureWarning.value == null && now - memoryWarningDismissedAtMs >= 60_000L) {
+                    _memoryPressureWarning.value =
+                        getApplication<Application>().getString(R.string.warning_low_ram_lmk)
+                }
+            }
+            MemoryPressure.NORMAL -> {
+                LunixisSessionService.clearMemoryPressureNotice()
+            }
+            MemoryPressure.MODERATE -> Unit
+        }
+    }
+
+    fun trimBackgroundLinuxProcesses() {
+        if (!trimmingRam.compareAndSet(false, true)) return
+        // Same cooldown as Dismiss: RAM may stay critical after a trim, and re-showing the banner at once is noise.
+        memoryWarningDismissedAtMs = SystemClock.elapsedRealtime()
+        _memoryPressureWarning.value = null
+        val currentSettings = _settings.value
+        val exclusions = currentSettings.parseRamTrimExclusions()
+        val exclusionCase = if (exclusions.isNotEmpty()) {
+            val pattern = exclusions.joinToString("|") { "*$it*" }
+            "case \"${'$'}cmd\" in $pattern) continue ;; esac; "
+        } else {
+            ""
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val beforeAvailMb = SystemStatsMonitor.sample(getApplication()).ramAvailMb
+                val trimScript =
+                    "for p in /proc/[0-9]*; do pid=${'$'}{p#/proc/}; [ \"${'$'}pid\" = \"${'$'}${'$'}\" ] || [ \"${'$'}pid\" = \"${'$'}PPID\" ] && continue; " +
+                        "cmd=${'$'}(tr '\\0A-Z' ' a-z' < \"${'$'}p/cmdline\" 2>/dev/null || true); " +
+                        "case \"${'$'}cmd\" in *--top-chrome-webui*) ;; *[c]hromium*--type=renderer*|*[c]ode*--type=renderer*|*[g]vfsd*|*[t]racker-miner*|*[a]t-spi*) " +
+                        "${exclusionCase}kill -TERM \"${'$'}pid\" 2>/dev/null || true ;; esac; " +
+                        "done >/dev/null 2>&1"
+                runCatching {
+                    val cmd = prootEnv.guestShellScriptCommand(trimScript, currentSettings)
+                    val pb = ProcessBuilder(cmd)
+                    pb.environment().putAll(prootEnv.hostEnvironmentMap(currentSettings))
+                    pb.directory(prootEnv.filesRoot)
+                    pb.redirectErrorStream(true)
+                    val proc = pb.start()
+                    try {
+                        runCatching { proc.outputStream.close() }
+                        if (!proc.waitFor(4L, TimeUnit.SECONDS)) {
+                            proc.destroyForcibly()
+                        }
+                    } finally {
+                        runCatching { proc.inputStream.close() }
+                        runCatching { proc.errorStream.close() }
+                    }
+                }
+                delay(350L)
+                LunixisSessionService.clearMemoryPressureNotice()
+                val afterAvailMb = SystemStatsMonitor.sample(getApplication()).ramAvailMb
+                val freedMb = (afterAvailMb - beforeAvailMb).coerceAtLeast(0L)
+                val app = getApplication<Application>()
+                val msg = if (freedMb > 0L) {
+                    app.getString(R.string.status_ram_trimmed_mb, freedMb)
+                } else {
+                    app.getString(R.string.status_ram_trimmed)
+                }
+                _desktopToast.value = msg
+                delay(2500L)
+                if (_desktopToast.value == msg) {
+                    _desktopToast.value = null
+                }
+            } finally {
+                trimmingRam.set(false)
+            }
+        }
+    }
+
     fun stopDesktopSession(asyncChrootUnmount: Boolean = false) {
         if (!stoppingSession.compareAndSet(false, true)) return
         try {
+            _memoryPressureWarning.value = null
+            _desktopToast.value = null
             audioClient.stop()
             desktopSupervisor.stop()
             x11Controller.stopServer()
@@ -1284,8 +1388,9 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
                     }
                     val target = File(downloadsDir, "custom-import$ext")
                     context.contentResolver.openInputStream(uri)?.use { input ->
-                        FileOutputStream(target).use { output ->
-                            input.copyTo(output, bufferSize = 64 * 1024)
+                        BufferedOutputStream(FileOutputStream(target), 256 * 1024).use { output ->
+                            input.copyTo(output, bufferSize = 256 * 1024)
+                            output.flush()
                         }
                     } ?: throw IllegalStateException("Không thể đọc tệp rootfs từ URI")
                     target
@@ -1399,6 +1504,7 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
     override fun onCleared() {
         super.onCleared()
         LunixisSessionService.onStopRequested = null
+        LunixisSessionService.onMemoryPressure = null
         timerJob?.cancel()
         bootJob?.cancel()
         refreshJob?.cancel()

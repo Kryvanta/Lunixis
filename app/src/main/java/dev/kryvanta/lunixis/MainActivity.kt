@@ -440,9 +440,11 @@ private fun DesktopRoute(
     val x11State by viewModel.x11State.collectAsState()
     val settings by viewModel.settings.collectAsState()
     val desktopStatus by viewModel.desktopStatus.collectAsState()
+    val desktopToast by viewModel.desktopToast.collectAsState()
     val isAudioMuted by viewModel.isAudioMuted.collectAsState()
     val externalDisplay by viewModel.externalDisplay.collectAsState()
     val webStreamActive by viewModel.webStreamActive.collectAsState()
+    val memoryPressureWarning by viewModel.memoryPressureWarning.collectAsState()
 
     DesktopScreen(
         x11Controller = viewModel.x11Controller,
@@ -451,8 +453,13 @@ private fun DesktopRoute(
         x11State = x11State,
         settings = settings,
         statusMessage = desktopStatus,
+        toastMessage = desktopToast,
         isAudioMuted = isAudioMuted,
         webStreamActive = webStreamActive,
+        memoryPressureWarning = memoryPressureWarning,
+        onMemoryPressureSample = { pressure -> viewModel.reportMemoryPressure(pressure) },
+        onTrimBackgroundMemory = { viewModel.trimBackgroundLinuxProcesses() },
+        onDismissMemoryPressureWarning = { viewModel.dismissMemoryPressureWarning() },
         onStopWebStream = { viewModel.stopWebDesktopStream() },
         onTogglePointerMode = { viewModel.togglePointerMode() },
         onToggleMute = { viewModel.toggleAudioMute() },
