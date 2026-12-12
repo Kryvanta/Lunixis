@@ -70,11 +70,14 @@ class X11H264Encoder(
         fmt.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
         fmt.setInteger(MediaFormat.KEY_BIT_RATE, BIT_RATE)
         fmt.setInteger(MediaFormat.KEY_FRAME_RATE, FRAME_RATE)
-        fmt.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
-        fmt.setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000L)
+        fmt.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+        fmt.setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 66_000L)
         if (withProfile) {
+            fmt.setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
             fmt.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline)
             fmt.setInteger(MediaFormat.KEY_LEVEL, MediaCodecInfo.CodecProfileLevel.AVCLevel41)
+            fmt.setInteger(MediaFormat.KEY_PRIORITY, 0)
+            fmt.setInteger(MediaFormat.KEY_OPERATING_RATE, FRAME_RATE)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 fmt.setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
             }
@@ -119,8 +122,14 @@ class X11H264Encoder(
         while (running.get()) {
             val mc = codec ?: break
             try {
+                val t0 = System.nanoTime()
                 val index = mc.dequeueOutputBuffer(info, 100_000L)
-                if (index < 0) continue
+                if (index < 0) {
+                    if (System.nanoTime() - t0 < 2_000_000L && running.get()) {
+                        Thread.sleep(4L)
+                    }
+                    continue
+                }
                 val buf = mc.getOutputBuffer(index)
                 if (buf != null && info.size > 0) {
                     val data = ByteArray(info.size)
@@ -134,6 +143,9 @@ class X11H264Encoder(
                 if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
                     break
                 }
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                break
             } catch (_: IllegalStateException) {
                 break
             } catch (e: Exception) {

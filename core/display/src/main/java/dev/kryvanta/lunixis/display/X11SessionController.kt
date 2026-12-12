@@ -123,7 +123,7 @@ class X11SessionController(private val context: Context) {
                 val socketFile = File(sharedTmpDir, ".X11-unix/X0")
                 val deadline = System.currentTimeMillis() + timeoutMs
                 while (!socketFile.exists() && System.currentTimeMillis() < deadline) {
-                    delay(50)
+                    delay(25)
                 }
                 if (!socketFile.exists()) {
                     val msg = "X11 socket not created at ${socketFile.absolutePath}"
@@ -208,9 +208,9 @@ class X11SessionController(private val context: Context) {
                 runOnMainSync {
                     attachedView?.setSurfaceChangeListener(null)
                     val view = LorieView(appContext)
+                    headlessView = view
                     view.connect(pfd.detachFd())
                     view.configureHeadlessOutput(encoder.encWidth, encoder.encHeight, 60)
-                    headlessView = view
                     webEncoder = encoder
                     _webStreamActive.value = true
                     iface.windowChanged(surf)
@@ -226,7 +226,10 @@ class X11SessionController(private val context: Context) {
             } catch (t: Throwable) {
                 Log.e(TAG, "Failed to attach headless LorieView stream", t)
                 runCatching { pfd.close() }
-                stopWebStreamLocked()
+                if (webEncoder !== encoder) {
+                    runCatching { encoder.stop() }
+                }
+                stopWebStreamLocked(forceRestoreAttached = true)
                 null
             }
         }
@@ -238,10 +241,10 @@ class X11SessionController(private val context: Context) {
         }
     }
 
-    private fun stopWebStreamLocked() {
+    private fun stopWebStreamLocked(forceRestoreAttached: Boolean = false) {
         val encoder = webEncoder
         val view = headlessView
-        val wasActive = _webStreamActive.value || encoder != null || view != null
+        val wasActive = _webStreamActive.value || encoder != null || view != null || forceRestoreAttached
         _webStreamActive.value = false
         webEncoder = null
         headlessView = null
@@ -251,6 +254,27 @@ class X11SessionController(private val context: Context) {
             runCatching { runOnMainSync { view.destroyHeadless() } }
         }
         encoder?.stop()
+        val restoreView = attachedView
+        if (restoreView != null) {
+            mainHandler.post {
+                if (attachedView === restoreView && !_webStreamActive.value) {
+                    if (!restoreView.connected()) {
+                        attachView(restoreView)
+                        return@post
+                    }
+                    restoreView.setSurfaceChangeListener { surface ->
+                        if (!_webStreamActive.value) {
+                            runCatching { cmdEntry?.windowChanged(surface) }
+                        }
+                    }
+                    val surface = restoreView.holder?.surface
+                    if (surface != null && surface.isValid) {
+                        runCatching { cmdEntry?.windowChanged(surface) }
+                    }
+                    restoreView.triggerCallback()
+                }
+            }
+        }
     }
 
     fun requestWebStreamKeyFrame() {
