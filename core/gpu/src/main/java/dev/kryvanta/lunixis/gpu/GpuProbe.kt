@@ -22,23 +22,18 @@ object GpuProbe {
         val hint = listOf(hardware.orEmpty(), board.orEmpty(), socModel.orEmpty())
             .joinToString(" ")
             .lowercase()
+        val tokens = hint.split(TOKEN_SPLIT_REGEX).filter { it.isNotEmpty() }.toSet()
 
         val vendor = when {
             kgslPresent ||
-                hint.contains("qcom") ||
-                hint.contains("sm8") ||
-                hint.contains("sm7") ||
-                hint.contains("sm6") ||
-                hint.contains("kalama") ||
-                hint.contains("pineapple") ||
-                hint.contains("sun") ||
-                hint.contains("canoe") ||
-                hint.contains("cliffs") ||
-                hint.contains("crow") ||
-                hint.contains("taro") -> GpuVendor.ADRENO
-            hint.contains("xclipse") || hint.contains("s5e") -> GpuVendor.XCLIPSE
-            hint.contains("mali") || hint.contains("exynos") || hint.contains("mt") -> GpuVendor.MALI
-            hint.contains("powervr") || hint.contains("img") -> GpuVendor.POWERVR
+                tokens.any { it in ADRENOSOC_TOKENS || ADRENOSOC_PREFIX_REGEX.matches(it) } ||
+                hint.contains("qualcomm") -> GpuVendor.ADRENO
+            hint.contains("xclipse") || tokens.any { it.startsWith("s5e") } -> GpuVendor.XCLIPSE
+            hint.contains("powervr") ||
+                tokens.any { it in POWERVR_TOKENS } -> GpuVendor.POWERVR
+            hint.contains("mali") ||
+                hint.contains("exynos") ||
+                tokens.any { it in MALI_TOKENS || MALI_PREFIX_REGEX.matches(it) } -> GpuVendor.MALI
             else -> GpuVendor.UNKNOWN
         }
 
@@ -147,8 +142,10 @@ object GpuProbe {
             "EGL_DRIVERS_PATH" to "$base/lib/dri",
             "__EGL_VENDOR_LIBRARY_FILENAMES" to "$base/share/glvnd/egl_vendor.d/50_mesa.json",
             "__GLX_VENDOR_LIBRARY_NAME" to "mesa",
-            "MESA_LOADER_DRIVER_OVERRIDE" to "zink",
+            // No MESA_LOADER_DRIVER_OVERRIDE: with it GLX finds no visual on Xlorie (no DRI2/DRI3 fd), so every GLX app failed.
             "GALLIUM_DRIVER" to "zink",
+            // Xlorie advertises DRI3 but its fd path SIGBUSes Vulkan WSI (Chromium ANGLE GPU process exit 7); present via CPU copy instead.
+            "MESA_VK_WSI_DEBUG" to "sw",
             "TU_DEBUG" to "noconform",
             "MESA_NO_ERROR" to "1",
             "ZINK_DESCRIPTORS" to "lazy",
@@ -160,4 +157,18 @@ object GpuProbe {
     private fun softwareEnv(): Map<String, String> = linkedMapOf(
         "LIBGL_ALWAYS_SOFTWARE" to "1",
     )
+
+    private val TOKEN_SPLIT_REGEX = Regex("[^a-z0-9]+")
+    private val ADRENOSOC_PREFIX_REGEX = Regex("^(?:sm|sdm|msm)\\d+.*")
+    private val MALI_PREFIX_REGEX = Regex("^mt\\d+.*")
+
+    private val ADRENOSOC_TOKENS = setOf(
+        "qcom", "pakala", "volcano", "pineapple", "sun", "canoe", "cliffs",
+        "kalama", "lanai", "kailua", "waipio", "ukee", "lahaina", "kona",
+        "msmnile", "bengal", "lito", "crow", "taro",
+    )
+
+    private val POWERVR_TOKENS = setOf("powervr", "img", "frankel")
+
+    private val MALI_TOKENS = setOf("mali", "exynos", "gs101", "gs201", "zuma", "caiman", "komodo")
 }
