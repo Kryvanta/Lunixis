@@ -38,32 +38,33 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.kryvanta.suite.SuiteColors as Palette
 
 /**
  * Kryvanta VM Suite - Pure-Dark Solid Matte palette (Kryvanta Blue accent).
  */
 object SuiteColors {
-    val Bg = Color(0xFF09090B)
-    val NavBg = Color(0xFF0E0E11)
-    val Surface = Color(0xFF151518)
-    val SurfaceElevated = Color(0xFF222226)
-    val SurfaceInteractive = Color(0xFF2B2B31)
-    val SurfaceSelected = Color(0x220A84FF)
-    val Border = Color(0xFF28282E)
-    val BorderMedium = Color(0xFF35353D)
-    val Divider = Color(0xFF202026)
-    val Accent = Color(0xFF0A84FF)
-    val OnAccent = Color(0xFFFFFFFF)
-    val AccentBright = Color(0xFF409CFF)
-    val PrimaryBtn = Color(0xFF0A84FF)
-    val TextPrimary = Color(0xFFFFFFFF)
-    val TextMuted = Color(0xFFA1A1AA)
-    val TextSubtle = Color(0xFF71717A)
-    val Success = Color(0xFF22C55E)
-    val SuccessBg = Color(0x2222C55E)
-    val Warn = Color(0xFFF59E0B)
+    val Bg = Color(Palette.Bg)
+    val NavBg = Color(Palette.NavBg)
+    val Surface = Color(Palette.Surface)
+    val SurfaceElevated = Color(Palette.SurfaceElevated)
+    val SurfaceInteractive = Color(Palette.SurfaceInteractive)
+    val SurfaceSelected = Color(Palette.SurfaceSelected)
+    val Border = Color(Palette.Border)
+    val BorderMedium = Color(Palette.BorderMedium)
+    val Divider = Color(Palette.Divider)
+    val Accent = Color(Palette.Accent)
+    val OnAccent = Color(Palette.OnAccent)
+    val AccentBright = Color(Palette.AccentBright)
+    val PrimaryBtn = Color(Palette.Accent)
+    val TextPrimary = Color(Palette.TextPrimary)
+    val TextMuted = Color(Palette.TextMuted)
+    val TextSubtle = Color(Palette.TextSubtle)
+    val Success = Color(Palette.Success)
+    val SuccessBg = Color(Palette.SuccessBg)
+    val Warn = Color(Palette.Warn)
     val WarnBg = Color(0x22F59E0B)
-    val Error = Color(0xFFEF4444)
+    val Error = Color(Palette.Error)
     val ErrorBg = Color(0x22EF4444)
 }
 
