@@ -26,7 +26,7 @@ Tải `Lunixis-<version>.apk` tại [Releases](https://github.com/Kryvanta/Lunix
 Build từ source (JDK 17, Android SDK 35, NDK `27.0.12077973`, CMake `3.22.1`):
 
 ```bash
-git clone https://github.com/Kryvanta/Lunixis.git && cd Lunixis
+git clone --recurse-submodules https://github.com/Kryvanta/Lunixis.git && cd Lunixis
 ./gradlew :app:assembleDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
