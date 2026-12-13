@@ -998,8 +998,13 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
                 val trimScript =
                     "for p in /proc/[0-9]*; do pid=${'$'}{p#/proc/}; [ \"${'$'}pid\" = \"${'$'}${'$'}\" ] || [ \"${'$'}pid\" = \"${'$'}PPID\" ] && continue; " +
                         "cmd=${'$'}(tr '\\0A-Z' ' a-z' < \"${'$'}p/cmdline\" 2>/dev/null || true); " +
-                        "case \"${'$'}cmd\" in *--top-chrome-webui*) ;; *[c]hromium*--type=renderer*|*[c]ode*--type=renderer*|*[g]vfsd*|*[t]racker-miner*|*[a]t-spi*) " +
-                        "${exclusionCase}kill -TERM \"${'$'}pid\" 2>/dev/null || true ;; esac; " +
+                        "case \"${'$'}cmd\" in *--top-chrome-webui*) ;; " +
+                        // Chromium keeps the visible tab's renderer at nice <= 0 and renices background ones;
+                        // killing the visible one shows "Aw, Snap!". Field 19 of /proc/<pid>/stat is nice.
+                        "*[c]hromium*--type=renderer*|*[c]ode*--type=renderer*) ${exclusionCase}" +
+                        "st=${'$'}(cat \"${'$'}p/stat\" 2>/dev/null) || continue; set -- ${'$'}{st##*) }; " +
+                        "[ \"${'$'}{17:-0}\" -gt 0 ] && kill -TERM \"${'$'}pid\" 2>/dev/null ;; " +
+                        "*[g]vfsd*|*[t]racker-miner*|*[a]t-spi*) ${exclusionCase}kill -TERM \"${'$'}pid\" 2>/dev/null || true ;; esac; " +
                         "done >/dev/null 2>&1"
                 runCatching {
                     val cmd = prootEnv.guestShellScriptCommand(trimScript, currentSettings)
