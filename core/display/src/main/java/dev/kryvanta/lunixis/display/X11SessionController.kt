@@ -389,7 +389,13 @@ class X11SessionController(private val context: Context) {
                 putExtra(LunixisX11Service.EXTRA_XKB_CONFIG_ROOT, xkbConfigRoot.absolutePath)
             }
         }
-        val ok = appContext.bindService(intent, serviceConnection, Context.BIND_AUTO_CREATE)
+        // Without BIND_IMPORTANT the :x11 process is capped at visible priority (oom_adj 100) and the
+        // low memory killer takes the X server before the app process that owns the session.
+        val ok = appContext.bindService(
+            intent,
+            serviceConnection,
+            Context.BIND_AUTO_CREATE or Context.BIND_IMPORTANT,
+        )
         if (!ok) {
             bindDeferred = null
             throw IllegalStateException("bindService(LunixisX11Service) returned false")
