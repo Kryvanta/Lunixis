@@ -6,7 +6,7 @@ import java.io.File
 
 /**
  * Probes device GPU / KGSL access and resolves guest environment variables for
- * Adreno Turnip+Zink, VirGL, or llvmpipe software rendering.
+ * Adreno Turnip+Zink or llvmpipe software rendering.
  */
 object GpuProbe {
 
@@ -83,14 +83,13 @@ object GpuProbe {
             GpuDriverMode.TURNIP_ZINK -> {
                 if (mesaInstalled) GpuDriverMode.TURNIP_ZINK else GpuDriverMode.SOFTWARE_LLVMPIPE
             }
-            GpuDriverMode.VIRGL -> GpuDriverMode.VIRGL
             GpuDriverMode.SOFTWARE_LLVMPIPE -> GpuDriverMode.SOFTWARE_LLVMPIPE
         }
 
         return when (resolved) {
             GpuDriverMode.TURNIP_ZINK -> {
                 val warn = if (!hardware.kgslReadWrite) {
-                    "KGSL (/dev/kgsl-3d0) không có quyền đọc/ghi; Turnip có thể rơi về llvmpipe"
+                    "KGSL (/dev/kgsl-3d0) is not read/write accessible; Turnip may fall back to llvmpipe"
                 } else {
                     null
                 }
@@ -102,24 +101,14 @@ object GpuProbe {
                     warning = warn,
                 )
             }
-            GpuDriverMode.VIRGL -> EffectiveGpuConfig(
-                requestedMode = requestedMode,
-                resolvedMode = GpuDriverMode.VIRGL,
-                envVars = linkedMapOf(
-                    "GALLIUM_DRIVER" to "virpipe",
-                    "MESA_GL_VERSION_OVERRIDE" to "4.3",
-                ),
-                summary = "VirGL (virpipe)",
-                warning = "VirGL yêu cầu tiến trình virgl_test_server đang chạy; nếu không ứng dụng sẽ lùi về software",
-            )
             GpuDriverMode.SOFTWARE_LLVMPIPE, GpuDriverMode.AUTO -> {
                 val warn = when {
                     requestedMode == GpuDriverMode.TURNIP_ZINK && !mesaInstalled ->
-                        "Mesa Turnip/Zink chưa được giải nén vào rootfs"
+                        "Mesa Turnip/Zink bundle is not unpacked into rootfs yet"
                     requestedMode == GpuDriverMode.AUTO && !hardware.kgslReadWrite ->
-                        "Thiết bị không mở quyền /dev/kgsl-3d0; đang dùng llvmpipe"
+                        "Device does not expose /dev/kgsl-3d0 RW; using llvmpipe"
                     requestedMode == GpuDriverMode.AUTO && !mesaInstalled ->
-                        "Đang chuẩn bị gói Mesa Turnip/Zink hoặc chưa cài rootfs"
+                        "Mesa Turnip/Zink bundle not ready or rootfs not installed yet"
                     else -> null
                 }
                 EffectiveGpuConfig(

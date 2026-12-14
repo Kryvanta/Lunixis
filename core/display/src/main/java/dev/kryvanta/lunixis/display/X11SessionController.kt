@@ -185,8 +185,13 @@ class X11SessionController(private val context: Context) {
         synchronized(streamLock) {
             val existing = webEncoder
             if (_webStreamActive.value && existing != null) {
-                existing.requestKeyFrame()
-                return existing.encWidth to existing.encHeight
+                val alignedW = (reqWidth.coerceIn(320, 1920) / 16) * 16
+                val alignedH = (reqHeight.coerceIn(240, 1080) / 16) * 16
+                if (kotlin.math.abs(existing.encWidth - alignedW) <= 16 && kotlin.math.abs(existing.encHeight - alignedH) <= 16) {
+                    existing.requestKeyFrame()
+                    return existing.encWidth to existing.encHeight
+                }
+                stopWebStreamLocked(forceRestoreAttached = false)
             }
             val iface = cmdEntry ?: return null
             if (_state.value !is X11State.Running) return null

@@ -1,0 +1,54 @@
+name: Device report
+description: Report how Lunixis runs on your device, even if everything works.
+title: "[Device] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        These reports build the device compatibility list. One report per device and version.
+  - type: input
+    id: device
+    attributes:
+      label: Device, SoC, RAM and Android version
+      placeholder: "Galaxy Z Flip5 (Snapdragon 8 Gen 2, Adreno 740, Android 15)"
+    validations:
+      required: true
+  - type: input
+    id: rom
+    attributes:
+      label: ROM and root
+      placeholder: "One UI 7 stock, no root / HyperOS 2, KernelSU"
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Lunixis version
+      placeholder: "Lunixis 0.2.2, Ubuntu 24.04 ARM64"
+    validations:
+      required: true
+  - type: checkboxes
+    id: works
+    attributes:
+      label: What works
+      description: Tick only what you tested and saw working. Leave untested items empty.
+      options:
+        - label: "PRoot install finishes"
+        - label: "Root Chroot works"
+        - label: "Desktop shows on the X11 screen"
+        - label: "GPU acceleration (Turnip + Zink)"
+        - label: "Sound"
+        - label: "Terminal tabs"
+        - label: "SSH access"
+        - label: "Laptop Mode in a browser"
+  - type: textarea
+    id: broken
+    attributes:
+      label: What does not work
+      description: Features you tested that failed, and what you saw.
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics (optional)
+      description: Paste the diagnostics text from the app's settings, if available.
+      render: text

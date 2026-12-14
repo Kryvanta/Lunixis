@@ -287,7 +287,7 @@ class PRootEnvironment(context: Context) {
         }
         add("DISPLAY" to ":0")
         add("XDG_RUNTIME_DIR" to "/tmp")
-        add("TZ" to "Asia/Ho_Chi_Minh")
+        add("TZ" to hostTimeZoneId())
         add("GTK_THEME" to "Arc-Dark")
         add("NO_AT_BRIDGE" to "1")
         add("GDK_BACKEND" to "x11")
@@ -330,20 +330,27 @@ class PRootEnvironment(context: Context) {
                 "(apk add --no-cache bash xfwm4 xfce4-panel xfce4-session xfce4-settings xfdesktop " +
                 "xfce4-terminal thunar dbus-x11 xsetroot font-dejavu pulseaudio pulseaudio-utils)"
         } else {
-            val ubuntuCodename = if (activeDistro.id.startsWith("ubuntu-22.04")) "jammy" else "noble"
+            val ubuntuCodename = when {
+                activeDistro.id.startsWith("ubuntu-22.04") -> "jammy"
+                activeDistro.id.startsWith("ubuntu-26.04") -> "resolute"
+                else -> "noble"
+            }
             "DEBIAN_FRONTEND=noninteractive dpkg --configure -a && apt-get update && " +
                 "DEBIAN_FRONTEND=noninteractive apt-get install -y --fix-broken --no-install-recommends ca-certificates wget && " +
                 "mkdir -p /etc/apt/keyrings /etc/apt/sources.list.d /etc/apt/preferences.d && " +
                 "rm -f /etc/apt/sources.list.d/mozilla.sources /etc/apt/preferences.d/mozilla && " +
-                "wget -qO /etc/apt/keyrings/xtradeb.asc 'https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x5301FA4FD93244FBC6F6149982BB6851C64F6880' && " +
+                "(if wget -qO /etc/apt/keyrings/xtradeb.asc 'https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x5301FA4FD93244FBC6F6149982BB6851C64F6880'; then " +
                 "printf 'Types: deb\\nURIs: https://ppa.launchpadcontent.net/xtradeb/apps/ubuntu\\nSuites: $ubuntuCodename\\nComponents: main\\nArchitectures: arm64\\nSigned-By: /etc/apt/keyrings/xtradeb.asc\\n' > /etc/apt/sources.list.d/xtradeb.sources && " +
                 "printf 'Package: chromium*\\nPin: origin ppa.launchpadcontent.net\\nPin-Priority: 1001\\n' > /etc/apt/preferences.d/xtradeb && " +
+                "apt-get update || rm -f /etc/apt/sources.list.d/xtradeb.sources /etc/apt/preferences.d/xtradeb; fi) && " +
                 "apt-get update && " +
                 "DEBIAN_FRONTEND=noninteractive apt-get install -y --fix-broken --no-install-recommends " +
                 "xfwm4 xfce4-panel xfce4-session xfce4-settings xfdesktop4 xfce4-terminal " +
                 "thunar mousepad galculator xfce4-appfinder xfce4-taskmanager " +
                 "pulseaudio pulseaudio-utils " +
-                "chromium arc-theme tango-icon-theme fonts-dejavu-core dbus-x11 x11-xserver-utils xkb-data && " +
+                "arc-theme tango-icon-theme fonts-dejavu-core dbus-x11 x11-xserver-utils xkb-data && " +
+                "(DEBIAN_FRONTEND=noninteractive apt-get install -y --fix-broken --no-install-recommends chromium || " +
+                "DEBIAN_FRONTEND=noninteractive apt-get install -y --fix-broken --no-install-recommends falkon || true) && " +
                 "(update-alternatives --install /usr/bin/x-www-browser x-www-browser /usr/local/bin/lunixis-open-web 200 || true)"
         }
         return buildCommand(listOf(resolvedGuestShell(), "-c", cmd), settings)
@@ -827,7 +834,7 @@ class PRootEnvironment(context: Context) {
             |export NO_AT_BRIDGE=1
             |export GDK_BACKEND=x11
             |export GSK_RENDERER=cairo
-            |${dri3Export}export TZ="Asia/Ho_Chi_Minh"
+            |${dri3Export}export TZ="${hostTimeZoneId()}"
             |TARGET="$binary"
             |if ! command -v "${'$'}TARGET" >/dev/null 2>&1 && [ -n "$fallbackBinary" ] && command -v "$fallbackBinary" >/dev/null 2>&1; then
             |  TARGET="$fallbackBinary"
@@ -992,6 +999,12 @@ class PRootEnvironment(context: Context) {
                 appendLine("ROOTFS=${q(rootfs)}")
                 appendLine("OWNED_MOUNTS=\"\"")
                 appendLine("cleanup() {")
+                appendLine("  for p in /proc/[0-9]*/root; do")
+                appendLine("    pid=${'$'}{p#/proc/}; pid=${'$'}{pid%/root}")
+                appendLine("    [ \"${'$'}pid\" = \"${'$'}${'$'}\" ] && continue")
+                appendLine("    r=$(readlink \"${'$'}p\" 2>/dev/null || true)")
+                appendLine("    if [ \"${'$'}r\" = \"${'$'}ROOTFS\" ]; then return 0; fi")
+                appendLine("  done")
                 appendLine("  for rel in ${'$'}OWNED_MOUNTS; do")
                 appendLine("    umount -l \"${'$'}ROOTFS/${'$'}rel\" >/dev/null 2>&1 || true")
                 appendLine("  done")
@@ -1012,6 +1025,12 @@ class PRootEnvironment(context: Context) {
                 appendLine(runChrootLine)
             }
         }
+
+        private fun hostTimeZoneId(): String =
+            runCatching { java.util.TimeZone.getDefault().id }
+                .getOrNull()
+                ?.takeIf { it.isNotBlank() && !it.contains('"') && !it.contains('\n') }
+                ?: "UTC"
 
         private val KNOWN_ANDROID_GIDS = mapOf(
             1004 to "aid_input",

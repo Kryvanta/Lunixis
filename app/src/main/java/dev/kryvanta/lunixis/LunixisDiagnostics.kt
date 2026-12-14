@@ -39,10 +39,6 @@ object LunixisDiagnostics {
                 else -> "experimental (inactive)"
             }
             appendLine("GPU: ${hardwareInfo.gpuInfo.deviceLabel} | Effective: ${effectiveGpu.summary} (Mesa=$mesaInstalled) | DRI3=$dri3State")
-            val virt = hardwareInfo.virtInfo
-            val kvmStatus = if (virt.kvmDirectReadWrite) "rw" else if (virt.kvmDevicePresent) "present" else "none"
-            val hvSuffix = if (virt.hypervisorVersion.isNotEmpty()) " | hv=${virt.hypervisorVersion}" else ""
-            appendLine("Virt: AVF(feature=${virt.avfFeature}, vm=${virt.avfVmSupported}, pVM=${virt.avfProtectedVmSupported}) | /dev/kvm=$kvmStatus$hvSuffix")
             if (snap.ramTotalMb > 0L) {
                 val pressure = SystemStatsMonitor.memoryPressure(snap).name
                 val tempPart = snap.cpuTempC?.let { temp ->

@@ -4,7 +4,6 @@ package dev.kryvanta.lunixis.gpu
 enum class GpuDriverMode {
     AUTO,
     TURNIP_ZINK,
-    VIRGL,
     SOFTWARE_LLVMPIPE,
 }
 

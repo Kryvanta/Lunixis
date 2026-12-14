@@ -38,7 +38,7 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "21"
 
       - name: Install NDK and CMake
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.0.12077973" "cmake;3.22.1" >/dev/null
@@ -59,14 +59,14 @@ jobs:
           printf '%s' "$KEYSTORE_BASE64" | base64 -d > release.keystore
           echo "KEYSTORE_FILE=$PWD/release.keystore" >> "$GITHUB_ENV"
 
-      - name: Build release APK
+      - name: Run unit tests and build release APK
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleRelease \
+          ./gradlew :suite:testDebugUnitTest :core:runtime:testDebugUnitTest :core:gpu:testDebugUnitTest :core:session:testDebugUnitTest :app:assembleRelease \
             -PversionName="${{ steps.version.outputs.version }}" \
             -PversionCode="${{ github.run_number }}" \
             --no-daemon

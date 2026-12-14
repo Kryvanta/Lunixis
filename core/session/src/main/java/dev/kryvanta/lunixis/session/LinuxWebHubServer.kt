@@ -76,6 +76,8 @@ class LinuxWebHubServer(
     @Volatile
     private var streamHeight: Int = 720
 
+    private val failedPinAttempts = java.util.concurrent.ConcurrentHashMap<String, Pair<Int, Long>>()
+
     @Volatile
     var boundPort: Int = -1
         private set
@@ -83,6 +85,29 @@ class LinuxWebHubServer(
     @Volatile
     var pairingPin: String = ""
         private set
+
+    internal fun setPairingPinForTest(pin: String) {
+        pairingPin = pin
+    }
+
+    internal fun checkPinRateLimit(clientKey: String, nowMs: Long = System.currentTimeMillis()): Boolean {
+        val rec = failedPinAttempts[clientKey] ?: return true
+        val (count, untilMs) = rec
+        if (count >= MAX_PIN_ATTEMPTS && nowMs < untilMs) return false
+        if (nowMs >= untilMs) failedPinAttempts.remove(clientKey)
+        return true
+    }
+
+    internal fun recordPinResult(clientKey: String, success: Boolean, nowMs: Long = System.currentTimeMillis()) {
+        if (success) {
+            failedPinAttempts.remove(clientKey)
+            return
+        }
+        val prev = failedPinAttempts[clientKey]
+        val nextCount = if (prev != null && nowMs < prev.second) prev.first + 1 else 1
+        val lockUntil = if (nextCount >= MAX_PIN_ATTEMPTS) nowMs + PIN_LOCKOUT_MS else nowMs + PIN_WINDOW_MS
+        failedPinAttempts[clientKey] = nextCount to lockUntil
+    }
 
     fun isRunning(): Boolean = running.get() && boundPort > 0
 
@@ -103,8 +128,9 @@ class LinuxWebHubServer(
         serverSocket = ss
         boundPort = ss.localPort
         pairingPin = String.format(Locale.US, "%06d", secureRandom.nextInt(1_000_000))
+        failedPinAttempts.clear()
         running.set(true)
-        pool = Executors.newCachedThreadPool { r ->
+        pool = Executors.newFixedThreadPool(MAX_WORKERS) { r ->
             Thread(r, "LunixisWebHubWorker").apply { isDaemon = true }
         }
         acceptThread = Thread({ acceptLoop() }, "LunixisWebHubAccept").apply {
@@ -143,7 +169,7 @@ class LinuxWebHubServer(
             data = data,
         )
         for (client in wsClients) {
-            client.offerBinary(frame)
+            client.offerBinary(frame, isKey)
         }
     }
 
@@ -194,9 +220,14 @@ class LinuxWebHubServer(
                 val queryMap = parseQuery(rawQuery)
 
                 val headers = HashMap<String, String>()
+                var headerCount = 0
                 while (true) {
                     val hdr = readLineCrlf(input) ?: break
                     if (hdr.isEmpty()) break
+                    if (++headerCount > MAX_HEADERS) {
+                        writeText(out, 431, "Request Header Fields Too Large", "Too many headers")
+                        return
+                    }
                     val colon = hdr.indexOf(':')
                     if (colon > 0) {
                         headers[hdr.substring(0, colon).trim().lowercase(Locale.US)] =
@@ -204,8 +235,16 @@ class LinuxWebHubServer(
                     }
                 }
                 val contentLength = headers["content-length"]?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L
-
+                val clientIp = s.inetAddress?.hostAddress ?: "unknown"
+                val suppliedPin = queryMap["pin"] != null || headers["x-lunixis-pin"] != null
+                if (!checkPinRateLimit(clientIp)) {
+                    writeText(out, 429, "Too Many Requests", "Too many failed PIN attempts. Try again later.")
+                    return
+                }
                 val authorized = isAuthorized(queryMap, headers)
+                if (suppliedPin) {
+                    recordPinResult(clientIp, authorized)
+                }
 
                 if (method == "GET" && (rawPath == "/" || rawPath == "/desktop") && !authorized) {
                     val loginHtml = buildPinLoginHtml()
@@ -441,6 +480,10 @@ class LinuxWebHubServer(
     }
 
     private fun saveFile(input: InputStream, out: OutputStream, target: File, contentLength: Long) {
+        if (contentLength > MAX_UPLOAD_BYTES) {
+            writeText(out, 413, "Payload Too Large", "Upload exceeds 256 MB limit")
+            return
+        }
         if (target.isDirectory) {
             writeText(out, 405, "Method Not Allowed", "Target is directory")
             return
@@ -751,16 +794,27 @@ class LinuxWebHubServer(
         private val writeLock = Any()
         @Volatile
         private var closed = false
+        @Volatile
+        private var awaitingKeyframe = false
         private val writerThread = Thread({ writeLoop() }, "LunixisWsWriter").apply {
             isDaemon = true
             start()
         }
 
-        fun offerBinary(frame: ByteArray) {
+        fun offerBinary(frame: ByteArray, isKey: Boolean) {
             if (closed) return
+            if (awaitingKeyframe) {
+                if (!isKey) return
+                awaitingKeyframe = false
+            }
             if (!sendQueue.offer(frame)) {
-                sendQueue.poll()
-                sendQueue.offer(frame)
+                sendQueue.clear()
+                if (isKey) {
+                    sendQueue.offer(frame)
+                } else {
+                    awaitingKeyframe = true
+                    runCatching { desktopBridge?.requestKeyFrame() }
+                }
             }
         }
 
@@ -818,6 +872,12 @@ class LinuxWebHubServer(
         const val CWD_MARKER = "__LUNIXIS_CWD__:"
         private const val IO_BUF_SIZE = 256 * 1024
         private const val MAX_WS_FRAME_BYTES = 256 * 1024
+        private const val MAX_WORKERS = 16
+        private const val MAX_HEADERS = 64
+        private const val MAX_UPLOAD_BYTES = 256L * 1024L * 1024L
+        private const val MAX_PIN_ATTEMPTS = 5
+        private const val PIN_WINDOW_MS = 60_000L
+        private const val PIN_LOCKOUT_MS = 60_000L
         private const val WS_QUEUE_CAP = 48
         private const val MAX_EXEC_BODY_BYTES = 4096L
         private const val MAX_EXEC_OUTPUT_CHARS = 65536

@@ -13,6 +13,7 @@ import dev.kryvanta.lunixis.display.ExternalDisplayDetector
 import dev.kryvanta.lunixis.display.ExternalDisplayInfo
 import dev.kryvanta.lunixis.display.X11SessionController
 import dev.kryvanta.lunixis.display.X11State
+import dev.kryvanta.lunixis.runtime.assertNoActiveMountsUnder
 import dev.kryvanta.lunixis.session.AudioStreamClient
 import dev.kryvanta.lunixis.session.LunixisSessionService
 import dev.kryvanta.lunixis.session.LinuxWebHubServer
@@ -573,9 +574,14 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
         closeAllTerminalTabs()
         lastPreparedWebHubKey = null
         viewModelScope.launch {
-            _installState.value = distroRepo.deleteRootfs()
-            refreshSystemInfo(scanStorage = true)
-            _lastMessage.value = "Đã xóa ${prootEnv.activeDistro.displayName} rootfs"
+            try {
+                releaseChrootMountsSync()
+                _installState.value = distroRepo.deleteRootfs()
+                refreshSystemInfo(scanStorage = true)
+                _lastMessage.value = "Removed ${prootEnv.activeDistro.displayName} rootfs"
+            } catch (t: Throwable) {
+                _lastMessage.value = "Delete failed: ${t.message ?: t.javaClass.simpleName}"
+            }
         }
     }
 
@@ -1237,6 +1243,14 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
         ports = _listeningPorts.value,
     )
 
+    private suspend fun releaseChrootMountsSync() = withContext(Dispatchers.IO) {
+        val script = prootEnv.buildChrootUnmountScript()
+        if (RootPrivilegeHelper.isRootAvailable()) {
+            RootPrivilegeHelper.execRoot(script, timeoutMs = 6000L)
+        }
+        assertNoActiveMountsUnder(prootEnv.rootfsDir)
+    }
+
     private fun releaseChrootMountsIfNeeded(runOnDaemonThread: Boolean = false) {
         if (_settings.value.executionBackend != ExecutionBackend.CHROOT_ROOT) return
         val script = prootEnv.buildChrootUnmountScript()
@@ -1341,19 +1355,24 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
 
     fun restoreBackupFile(archive: File) {
         if (_toolTaskRunning.value) return
+        stopDesktopSession()
+        closeAllTerminalTabs()
         lastPreparedWebHubKey = null
         viewModelScope.launch {
             _toolTaskRunning.value = true
-            _lastMessage.value = "Đang khôi phục từ ${archive.name}..."
+            _lastMessage.value = "Restoring from ${archive.name}..."
             try {
+                releaseChrootMountsSync()
                 val res = distroRepo.restoreRootfs(archive)
                 res.onSuccess { ready ->
                     _installState.value = ready
                     refreshSystemInfo(scanStorage = true)
-                    _lastMessage.value = "Khôi phục thành công ${prootEnv.activeDistro.displayName}"
+                    _lastMessage.value = "Restored ${prootEnv.activeDistro.displayName}"
                 }.onFailure { err ->
-                    _lastMessage.value = "Khôi phục thất bại: ${err.message}"
+                    _lastMessage.value = "Restore failed: ${err.message}"
                 }
+            } catch (t: Throwable) {
+                _lastMessage.value = "Restore failed: ${t.message}"
             } finally {
                 _toolTaskRunning.value = false
             }
@@ -1373,12 +1392,16 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
 
     fun importCustomRootfs(context: Context, uri: Uri, settings: LunixisSettings = _settings.value) {
         if (_toolTaskRunning.value) return
+        stopDesktopSession()
+        closeAllTerminalTabs()
         lastPreparedWebHubKey = null
         viewModelScope.launch {
             _toolTaskRunning.value = true
-            _lastMessage.value = "Đang nhập rootfs từ tệp đã chọn..."
+            _lastMessage.value = "Importing rootfs archive..."
             var tempArchive: File? = null
             try {
+                distroRepo.selectDistro(settings.selectedDistroId)
+                releaseChrootMountsSync()
                 tempArchive = withContext(Dispatchers.IO) {
                     val downloadsDir = File(prootEnv.filesRoot, "downloads").apply { mkdirs() }
                     val displayName = LinuxFileBridge.resolveDisplayName(context, uri) ?: "custom-rootfs.tar.gz"

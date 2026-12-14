@@ -24,7 +24,7 @@ object LunixisUpdateChecker {
     private const val KEY_LAST = "last_check"
     private const val KEY_DISMISSED = "dismissed"
 
-    data class Release(val version: String, val page: String, val apk: String?)
+    data class Release(val version: String, val page: String, val apk: String?, val sha256: String? = null)
 
     sealed interface Step {
         data class Downloading(val fraction: Float) : Step
@@ -91,7 +91,7 @@ object LunixisUpdateChecker {
                 if (userAsked) toast(app, _lastResult.value!!)
                 return@check
             }
-            val release = Release(found.version, found.page, found.apk)
+            val release = Release(found.version, found.page, found.apk, found.sha256)
             prefs(app).edit().putLong(KEY_LAST, System.currentTimeMillis()).apply()
             if (isNewer(release.version, current)) {
                 val isNew = _available.value?.version != release.version
@@ -117,7 +117,7 @@ object LunixisUpdateChecker {
         }
         _step.value = Step.Downloading(0f)
         toast(app, app.getString(R.string.update_downloading_toast, release.version))
-        val target = dev.kryvanta.suite.Release(release.version, release.page, apkUrl)
+        val target = dev.kryvanta.suite.Release(release.version, release.page, apkUrl, release.sha256)
         client.download(target, File(app.cacheDir, "updates"), object : DownloadListener {
             override fun onProgress(percent: Int) {
                 _step.value = Step.Downloading(percent / 100f)

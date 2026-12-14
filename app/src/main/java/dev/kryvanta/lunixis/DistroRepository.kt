@@ -7,6 +7,7 @@ import dev.kryvanta.lunixis.runtime.PackageManagerType
 import dev.kryvanta.lunixis.runtime.ResumableDownloader
 import dev.kryvanta.lunixis.runtime.TarGzArchiver
 import dev.kryvanta.lunixis.runtime.TarGzExtractor
+import dev.kryvanta.lunixis.runtime.assertNoActiveMountsUnder
 import dev.kryvanta.lunixis.runtime.deleteTreeNoFollow
 import dev.kryvanta.lunixis.runtime.isWithinDirectory
 import kotlinx.coroutines.Dispatchers
@@ -211,6 +212,8 @@ class DistroRepository(
     }
 
     private fun swapStagingIntoPlace(staging: File, target: File, backup: File) {
+        assertNoActiveMountsUnder(target)
+        assertNoActiveMountsUnder(backup)
         deleteTreeNoFollow(backup)
         val targetPath = target.toPath()
         val movedExisting = if (Files.exists(targetPath, LinkOption.NOFOLLOW_LINKS) || Files.isSymbolicLink(targetPath)) {
@@ -251,7 +254,11 @@ class DistroRepository(
     }
 
     suspend fun deleteRootfs(): InstallState = withContext(Dispatchers.IO) {
-        deleteTreeNoFollow(prootEnv.rootfsDir)
+        assertNoActiveMountsUnder(prootEnv.rootfsDir)
+        assertNoActiveMountsUnder(backupDir)
+        if (!deleteTreeNoFollow(prootEnv.rootfsDir)) {
+            throw IOException("Could not remove rootfs directory safely (active mount or locked files)")
+        }
         deleteTreeNoFollow(stagingDir)
         deleteTreeNoFollow(backupDir)
         archiveFile.delete()

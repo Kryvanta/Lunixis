@@ -1168,30 +1168,11 @@ private fun ToolsTabContent(
         safeMode = draft.safeMode,
     )
 
-    val virt = hardwareInfo.virtInfo
-    val avfLabel = when {
-        virt.avfProtectedVmSupported -> "AVF pKVM"
-        virt.avfVmSupported || virt.avfFeature -> "AVF VM"
-        else -> "No AVF"
-    }
-    val kvmLabel = when {
-        virt.kvmDirectReadWrite -> "/dev/kvm rw"
-        virt.kvmDevicePresent -> "/dev/kvm present"
-        else -> "No KVM"
-    }
-    val virtSummary = if (virt.hypervisorVersion.isNotBlank()) {
-        "$avfLabel (${virt.hypervisorVersion}) | $kvmLabel"
-    } else {
-        "$avfLabel | $kvmLabel"
-    }
-
     SuiteSectionLabel(stringResource(R.string.sec_gpu_accel))
     SuiteCard(cornerRadius = SuiteRadius.Card, padding = 14.dp) {
         InfoLine("GPU", hardwareInfo.gpuInfo.deviceLabel)
         SuiteDivider()
         InfoLine("Driver", "${resolvedGpu.summary} (${if (mesaInstalled) "Mesa ready" else "Auto unpack"})")
-        SuiteDivider()
-        InfoLine("AVF / KVM", virtSummary)
         if (resolvedGpu.warning != null) {
             Text(
                 text = resolvedGpu.warning ?: "",
@@ -1212,7 +1193,6 @@ private fun ToolsTabContent(
                         options = listOf(
                             GpuDriverMode.AUTO to "Auto",
                             GpuDriverMode.TURNIP_ZINK to "Turnip",
-                            GpuDriverMode.VIRGL to "VirGL",
                             GpuDriverMode.SOFTWARE_LLVMPIPE to "CPU",
                         ),
                         selected = draft.gpuDriverMode,

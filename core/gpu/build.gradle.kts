@@ -22,6 +22,7 @@ android {
 
 dependencies {
     implementation(project(":core:runtime"))
+    testImplementation("junit:junit:4.13.2")
 }
 
 kotlin {

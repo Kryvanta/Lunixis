@@ -17,6 +17,7 @@ enum class PointerMode {
  * - 1-finger drag: relative pointer motion
  * - 1-finger tap: left click
  * - 2-finger tap: right click
+ * - 3-finger tap: middle click (X11 primary-selection paste)
  * - 2-finger drag: mouse wheel scroll
  *
  * Direct touch mode:
@@ -284,7 +285,8 @@ class TouchpadInputHandler(
             lastTapUpTimeMs = -1L
         } else if (!cancelled && !movedBeyondSlop && (timeMs - downTimeMs) <= tapTimeoutMs) {
             val button = when {
-                maxPointers >= 2 -> X11InputSink.BUTTON_RIGHT
+                maxPointers >= 3 -> X11InputSink.BUTTON_MIDDLE
+                maxPointers == 2 -> X11InputSink.BUTTON_RIGHT
                 else -> X11InputSink.BUTTON_LEFT
             }
             sink.sendMouseEvent(0f, 0f, button, down = true, relative = true)

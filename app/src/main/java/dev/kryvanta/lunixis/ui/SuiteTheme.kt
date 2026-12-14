@@ -63,9 +63,9 @@ object SuiteColors {
     val Success = Color(Palette.Success)
     val SuccessBg = Color(Palette.SuccessBg)
     val Warn = Color(Palette.Warn)
-    val WarnBg = Color(0x22F59E0B)
+    val WarnBg = Color(Palette.WarnBg)
     val Error = Color(Palette.Error)
-    val ErrorBg = Color(0x22EF4444)
+    val ErrorBg = Color(Palette.ErrorBg)
 }
 
 object SuiteRadius {

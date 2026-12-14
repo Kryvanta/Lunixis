@@ -91,13 +91,6 @@ object SoftwareCatalog {
             apkPackages = listOf("ffmpeg", "imagemagick"),
             checkPaths = listOf("usr/bin/ffmpeg", "usr/bin/convert"),
         ),
-        SoftwarePackage(
-            id = "ollama",
-            name = "Ollama ARM64",
-            description = "Local LLM runner via official install.sh",
-            customScript = "if ! command -v curl >/dev/null 2>&1; then (apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends curl ca-certificates) || (apk update && apk add --no-cache curl ca-certificates); fi && curl -fsSL https://ollama.com/install.sh | sh",
-            checkPaths = listOf("usr/local/bin/ollama", "usr/bin/ollama"),
-        ),
     )
 
     fun isInstalled(rootfsDir: File, pkg: SoftwarePackage): Boolean {
@@ -113,9 +106,15 @@ object SoftwareCatalog {
             val joined = pkg.apkPackages.joinToString(" ")
             "apk update && apk add --no-cache $joined"
         } else {
+            // Install only the packages this distro release knows, so one renamed or missing package
+            // does not abort the whole install; fail only when none are available.
             val joined = pkg.aptPackages.joinToString(" ")
             "DEBIAN_FRONTEND=noninteractive dpkg --configure -a && apt-get update && " +
-                "DEBIAN_FRONTEND=noninteractive apt-get install -y --fix-broken --no-install-recommends $joined"
+                "{ pkgs=''; for p in $joined; do " +
+                "if apt-cache show \"\$p\" >/dev/null 2>&1; then pkgs=\"\$pkgs \$p\"; " +
+                "else echo \"Lunixis: skipping unavailable package \$p\"; fi; done; " +
+                "[ -n \"\$pkgs\" ] && " +
+                "DEBIAN_FRONTEND=noninteractive apt-get install -y --fix-broken --no-install-recommends \$pkgs; }"
         }
     }
 }
