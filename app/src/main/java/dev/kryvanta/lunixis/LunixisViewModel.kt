@@ -13,6 +13,8 @@ import dev.kryvanta.lunixis.display.ExternalDisplayDetector
 import dev.kryvanta.lunixis.display.ExternalDisplayInfo
 import dev.kryvanta.lunixis.display.X11SessionController
 import dev.kryvanta.lunixis.display.X11State
+import dev.kryvanta.lunixis.gpu.MesaDriverInstaller
+import dev.kryvanta.lunixis.gpu.MesaDriverStatus
 import dev.kryvanta.lunixis.runtime.assertNoActiveMountsUnder
 import dev.kryvanta.lunixis.session.AudioStreamClient
 import dev.kryvanta.lunixis.session.LunixisSessionService
@@ -147,6 +149,9 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
 
     private val _mesaInstalled = MutableStateFlow(prootEnv.isMesaInstalled())
     val mesaInstalled: StateFlow<Boolean> = _mesaInstalled.asStateFlow()
+
+    private val _mesaDriverStatus = MutableStateFlow(MesaDriverInstaller.driverStatus(prootEnv.rootfsDir))
+    val mesaDriverStatus: StateFlow<MesaDriverStatus> = _mesaDriverStatus.asStateFlow()
 
     private val _phantomStatus = MutableStateFlow<PhantomProcessStatus?>(null)
     val phantomStatus: StateFlow<PhantomProcessStatus?> = _phantomStatus.asStateFlow()
@@ -409,6 +414,17 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
                     systemInfoProvider = { buildWebHubSystemInfo() },
                     assetReader = assetReader,
                     desktopBridge = bridge,
+                    appVersion = BuildConfig.VERSION_NAME,
+                    deviceName = android.os.Build.MODEL ?: "Android",
+                    onRemoteClipboard = { text ->
+                        runCatching {
+                            val cm = getApplication<Application>().getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                            cm?.setPrimaryClip(android.content.ClipData.newPlainText("Kryvanta Continuity", text))
+                        }
+                        if (bridge.isDesktopRunning()) {
+                            bridge.sendText(text)
+                        }
+                    },
                 )
                 server.start()
                 mdnsAdvertiser.start(server.boundPort)
@@ -497,6 +513,7 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
                 _latestBackupPath.value = distroRepo.latestBackupFile()?.absolutePath
                 _backupsList.value = distroRepo.listBackups()
                 _mesaInstalled.value = prootEnv.isMesaInstalled()
+                _mesaDriverStatus.value = MesaDriverInstaller.driverStatus(prootEnv.rootfsDir)
                 _installedPackageIds.value = SoftwareCatalog.ALL
                     .filter { SoftwareCatalog.isInstalled(prootEnv.rootfsDir, it) }
                     .mapTo(LinkedHashSet()) { it.id }
@@ -1386,6 +1403,104 @@ class LunixisViewModel(application: Application) : AndroidViewModel(application)
             _latestBackupPath.value = distroRepo.latestBackupFile()?.absolutePath
             if (ok) {
                 _lastMessage.value = "Đã xóa bản sao lưu ${archive.name}"
+            }
+        }
+    }
+
+    fun exportBackupToUri(context: Context, backupFile: File, destUri: Uri) {
+        if (_toolTaskRunning.value) return
+        viewModelScope.launch {
+            _toolTaskRunning.value = true
+            _lastMessage.value = "Exporting ${backupFile.name}..."
+            try {
+                val res = withContext(Dispatchers.IO) {
+                    val out = context.contentResolver.openOutputStream(destUri)
+                        ?: return@withContext Result.failure<Long>(java.io.IOException("Cannot open destination"))
+                    out.use { distroRepo.exportBackupToStream(backupFile, it) }
+                }
+                res.onSuccess { bytes ->
+                    _lastMessage.value = "Exported ${backupFile.name} (${DeviceProbe.formatBytes(bytes)})"
+                }.onFailure { err ->
+                    _lastMessage.value = "Export failed: ${err.message}"
+                }
+            } finally {
+                _toolTaskRunning.value = false
+            }
+        }
+    }
+
+    fun importBackupFromUri(context: Context, sourceUri: Uri) {
+        if (_toolTaskRunning.value) return
+        viewModelScope.launch {
+            _toolTaskRunning.value = true
+            _lastMessage.value = "Importing backup archive..."
+            try {
+                val res = withContext(Dispatchers.IO) {
+                    val displayName = LinuxFileBridge.resolveDisplayName(context, sourceUri) ?: "imported.tar.gz"
+                    val input = context.contentResolver.openInputStream(sourceUri)
+                        ?: return@withContext Result.failure<RootfsBackupInfo>(java.io.IOException("Cannot read selected file"))
+                    input.use { distroRepo.importBackupFromStream(displayName, it) }
+                }
+                res.onSuccess { info ->
+                    _backupsList.value = distroRepo.listBackups()
+                    _latestBackupPath.value = distroRepo.latestBackupFile()?.absolutePath
+                    _lastMessage.value = "Imported backup (${DeviceProbe.formatBytes(info.sizeBytes)}): ${info.name}"
+                }.onFailure { err ->
+                    _lastMessage.value = "Backup import failed: ${err.message}"
+                }
+            } finally {
+                _toolTaskRunning.value = false
+            }
+        }
+    }
+
+    fun importCustomMesaDriver(context: Context, sourceUri: Uri) {
+        if (_toolTaskRunning.value) return
+        viewModelScope.launch {
+            _toolTaskRunning.value = true
+            _lastMessage.value = "Installing custom Mesa Turnip driver..."
+            try {
+                val res = withContext(Dispatchers.IO) {
+                    val displayName = LinuxFileBridge.resolveDisplayName(context, sourceUri) ?: "turnip-custom.zip"
+                    val input = context.contentResolver.openInputStream(sourceUri)
+                        ?: return@withContext Result.failure<MesaDriverStatus>(java.io.IOException("Cannot open driver file"))
+                    input.use {
+                        MesaDriverInstaller.installCustomDriver(
+                            context = getApplication(),
+                            rootfsDir = prootEnv.rootfsDir,
+                            archiveName = displayName,
+                            inputStream = it,
+                        )
+                    }
+                }
+                res.onSuccess { status ->
+                    _mesaInstalled.value = status.installed
+                    _mesaDriverStatus.value = status
+                    _lastMessage.value = "Mesa driver active: ${status.label}"
+                }.onFailure { err ->
+                    _lastMessage.value = "Driver install failed: ${err.message}"
+                }
+            } finally {
+                _toolTaskRunning.value = false
+            }
+        }
+    }
+
+    fun resetMesaDriverToBundled() {
+        if (_toolTaskRunning.value) return
+        viewModelScope.launch {
+            _toolTaskRunning.value = true
+            _lastMessage.value = "Restoring bundled Mesa driver..."
+            try {
+                val ok = withContext(Dispatchers.IO) {
+                    MesaDriverInstaller.resetToBundled(getApplication(), prootEnv.rootfsDir)
+                }
+                val status = withContext(Dispatchers.IO) { MesaDriverInstaller.driverStatus(prootEnv.rootfsDir) }
+                _mesaInstalled.value = status.installed
+                _mesaDriverStatus.value = status
+                _lastMessage.value = if (ok) "Restored ${status.label}" else "Failed to restore bundled Mesa driver"
+            } finally {
+                _toolTaskRunning.value = false
             }
         }
     }

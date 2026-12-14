@@ -24,6 +24,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":suite"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.shizuku.api)

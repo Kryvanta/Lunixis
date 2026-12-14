@@ -56,6 +56,8 @@ fun MachinesScreen(
     installedDistroIds: Set<String> = emptySet(),
     privilegeTier: PrivilegeTier = PrivilegeTier.NONE,
     freeStorageBytes: Long = 0L,
+    mesaInstalled: Boolean = false,
+    webHubActive: Boolean = false,
     x11State: X11State,
     desktopRunning: Boolean,
     lastMessage: String?,
@@ -64,6 +66,8 @@ fun MachinesScreen(
     onQuickSelectDistro: (String) -> Unit = {},
     @Suppress("UNUSED_PARAMETER")
     onQuickSelectDesktopEnv: (DesktopEnvironment) -> Unit = {},
+    onToggleWebHub: () -> Unit = {},
+    onOpenApps: () -> Unit = {},
     onOpenSetup: () -> Unit,
     onReturnDesktop: () -> Unit,
     onStopSession: () -> Unit,
@@ -229,6 +233,23 @@ fun MachinesScreen(
                     )
                 }
 
+                // Top-End GPU Driver Badge
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(10.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(if (mesaInstalled) SuiteColors.SuccessBg else SuiteColors.SurfaceElevated)
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        text = stringResource(if (mesaInstalled) R.string.dash_gpu_turnip else R.string.dash_gpu_sw),
+                        color = if (mesaInstalled) SuiteColors.Success else SuiteColors.TextMuted,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+
                 // Bottom-End Display / Scale Pill
                 Box(
                     modifier = Modifier
@@ -338,6 +359,29 @@ fun MachinesScreen(
                 TelemetryCol(
                     label = "Free",
                     value = if (freeStorageBytes > 0L) DeviceProbe.formatBytes(freeStorageBytes) else "-",
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                SuiteSecondaryButton(
+                    text = stringResource(if (webHubActive) R.string.dash_quick_hub_on else R.string.dash_quick_hub),
+                    onClick = {
+                        autoBootCancelled = true
+                        onToggleWebHub()
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+                SuiteSecondaryButton(
+                    text = stringResource(R.string.dash_quick_store),
+                    onClick = {
+                        autoBootCancelled = true
+                        onOpenApps()
+                    },
                     modifier = Modifier.weight(1f),
                 )
             }

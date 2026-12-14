@@ -7,13 +7,13 @@
   <style>
     :root {
       color-scheme: dark;
-      --bg: #000000;
-      --surface: #101010;
-      --elevated: #212121;
-      --border: #262626;
+      --bg: #090A0D;
+      --surface: #12141A;
+      --elevated: #1B1E27;
+      --border: #2A303E;
       --accent: #0A84FF;
       --text: #FFFFFF;
-      --muted: #ABABAB;
+      --muted: #9EA6B8;
       --success: #30D158;
       --danger: #FF453A;
     }
@@ -116,6 +116,7 @@
     <button class="sec" type="button" onclick="combo([57, 61])">Alt+Tab</button>
     <button class="sec" type="button" onclick="combo([57, 134])">Alt+F4</button>
     <button id="audBtn" class="sec" type="button" onclick="toggleAudio()">Audio: Off</button>
+    <button id="lockBtn" class="sec" type="button" onclick="togglePointerLock()">Lock Mouse</button>
     <button class="sec" type="button" onclick="fs()">Fullscreen</button>
     <input id="txt" placeholder="Type / paste UTF-8 text into X11...">
     <button type="button" onclick="sendText()">Send</button>
@@ -454,22 +455,43 @@
       return 0;
     }
 
+    let lockedX = 640;
+    let lockedY = 360;
+    const lockBtn = document.getElementById('lockBtn');
+    function isLocked() { return document.pointerLockElement === activeEl; }
+    document.addEventListener('pointerlockchange', () => {
+      const locked = isLocked();
+      lockBtn.textContent = locked ? 'Mouse Locked (Esc)' : 'Lock Mouse';
+      lockBtn.className = locked ? '' : 'sec';
+    });
+    window.togglePointerLock = () => {
+      if (isLocked()) document.exitPointerLock?.();
+      else activeEl.requestPointerLock?.();
+    };
+
     activeEl.addEventListener('mousemove', e => {
       const now = performance.now();
       if (now - lastMoveMs < 8) return;
       lastMoveMs = now;
+      if (isLocked()) {
+        lockedX = Math.max(0, Math.min(fw - 1, lockedX + (e.movementX || 0)));
+        lockedY = Math.max(0, Math.min(fh - 1, lockedY + (e.movementY || 0)));
+        sendMsg({ t: 'mouse', x: Math.round(lockedX), y: Math.round(lockedY), btn: 0, down: false });
+        return;
+      }
       const [x, y] = toX11XY(e);
+      lockedX = x; lockedY = y;
       sendMsg({ t: 'mouse', x, y, btn: 0, down: false });
     });
     activeEl.addEventListener('mousedown', e => {
       e.preventDefault();
       activeEl.focus();
-      const [x, y] = toX11XY(e);
+      const [x, y] = isLocked() ? [Math.round(lockedX), Math.round(lockedY)] : toX11XY(e);
       sendMsg({ t: 'mouse', x, y, btn: mouseButton(e.button), down: true });
     });
     activeEl.addEventListener('mouseup', e => {
       e.preventDefault();
-      const [x, y] = toX11XY(e);
+      const [x, y] = isLocked() ? [Math.round(lockedX), Math.round(lockedY)] : toX11XY(e);
       sendMsg({ t: 'mouse', x, y, btn: mouseButton(e.button), down: false });
     });
     activeEl.addEventListener('contextmenu', e => e.preventDefault());

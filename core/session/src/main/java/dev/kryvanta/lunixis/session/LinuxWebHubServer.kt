@@ -2,6 +2,7 @@
 package dev.kryvanta.lunixis.session
 
 import dev.kryvanta.lunixis.session.shizuku.RootPrivilegeHelper
+import dev.kryvanta.suite.ContinuityProtocol
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
@@ -48,6 +49,9 @@ class LinuxWebHubServer(
     private val systemInfoProvider: (() -> Map<String, String>)? = null,
     private val assetReader: ((String) -> ByteArray?)? = null,
     private val desktopBridge: DesktopStreamBridge? = null,
+    private val appVersion: String = "1.0.0",
+    private val deviceName: String = "Android",
+    private val onRemoteClipboard: ((String) -> Unit)? = null,
 ) {
     /** Decouples HTTP/WebSocket hub from X11 display implementation. */
     interface DesktopStreamBridge {
@@ -236,7 +240,19 @@ class LinuxWebHubServer(
                 }
                 val contentLength = headers["content-length"]?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L
                 val clientIp = s.inetAddress?.hostAddress ?: "unknown"
-                val suppliedPin = queryMap["pin"] != null || headers["x-lunixis-pin"] != null
+                if (method == "GET" && rawPath == ContinuityProtocol.ENDPOINT_INFO) {
+                    val json = ContinuityProtocol.buildInfoJson(
+                        app = "lunixis",
+                        version = appVersion,
+                        device = deviceName,
+                        port = boundPort,
+                        https = false,
+                        capabilities = listOf("linux", "desktop", "drop", "clipboard", "webcodecs"),
+                    )
+                    writeBytes(out, 200, "OK", "application/json; charset=utf-8", json.toByteArray(StandardCharsets.UTF_8))
+                    return
+                }
+                val suppliedPin = queryMap["pin"] != null || headers["x-lunixis-pin"] != null || headers["x-kryvanta-pin"] != null
                 if (!checkPinRateLimit(clientIp)) {
                     writeText(out, 429, "Too Many Requests", "Too many failed PIN attempts. Try again later.")
                     return
@@ -402,6 +418,40 @@ class LinuxWebHubServer(
                         val json = "{\"exitCode\":$code,\"cwd\":\"${escapeJson(nextCwd)}\",\"output\":\"${escapeJson(cappedOut)}\"}"
                         writeBytes(out, 200, "OK", "application/json; charset=utf-8", json.toByteArray(StandardCharsets.UTF_8))
                     }
+                    method == "POST" && rawPath == ContinuityProtocol.ENDPOINT_DROP -> {
+                        val rawName = headers["x-file-name"]?.let { encoded ->
+                            runCatching { URLDecoder.decode(encoded, StandardCharsets.UTF_8.name()) }.getOrDefault(encoded)
+                        } ?: queryMap["name"] ?: "drop.bin"
+                        val safeName = ContinuityProtocol.sanitizeFileName(rawName)
+                        val downloadsDir = File(rootDir, "Downloads").apply { mkdirs() }
+                        val target = resolveSafeFile(rootDir, "Downloads/$safeName")
+                        if (target == null) {
+                            writeText(out, 403, "Forbidden", "Forbidden")
+                            return
+                        }
+                        if (contentLength > MAX_UPLOAD_BYTES) {
+                            writeText(out, 413, "Payload Too Large", "Upload exceeds 256 MB limit")
+                            return
+                        }
+                        saveFileStream(input, target, contentLength)
+                        val json = """{"ok":true,"name":"${ContinuityProtocol.escapeJson(safeName)}"}"""
+                        writeBytes(out, 200, "OK", "application/json; charset=utf-8", json.toByteArray(StandardCharsets.UTF_8))
+                    }
+                    method == "POST" && rawPath == ContinuityProtocol.ENDPOINT_CLIPBOARD -> {
+                        val cappedLen = minOf(contentLength, 64L * 1024L).toInt()
+                        val bodyBytes = readFixedBytes(input, cappedLen)
+                        if (contentLength > cappedLen) {
+                            discardFixed(input, contentLength - cappedLen)
+                        }
+                        val raw = String(bodyBytes, StandardCharsets.UTF_8)
+                        val text = extractJsonStringField(raw, "text")
+                        if (text.isEmpty()) {
+                            writeBytes(out, 400, "Bad Request", "application/json; charset=utf-8", """{"ok":false,"error":"empty"}""".toByteArray(StandardCharsets.UTF_8))
+                            return
+                        }
+                        onRemoteClipboard?.invoke(text)
+                        writeBytes(out, 200, "OK", "application/json; charset=utf-8", """{"ok":true}""".toByteArray(StandardCharsets.UTF_8))
+                    }
                     rawPath == "/files" || rawPath.startsWith("/files/") -> {
                         val relPath = rawPath.removePrefix("/files")
                         val target = resolveSafeFile(rootDir, relPath)
@@ -430,6 +480,7 @@ class LinuxWebHubServer(
         val expected = pairingPin
         if (expected.isEmpty()) return false
         if (constantTimeEquals(expected, queryMap["pin"])) return true
+        if (constantTimeEquals(expected, headers["x-kryvanta-pin"])) return true
         if (constantTimeEquals(expected, headers["x-lunixis-pin"])) return true
         val cookie = headers["cookie"] ?: return false
         for (part in cookie.split(';')) {
@@ -488,9 +539,18 @@ class LinuxWebHubServer(
             writeText(out, 405, "Method Not Allowed", "Target is directory")
             return
         }
+        val existed = target.exists()
+        saveFileStream(input, target, contentLength)
+        if (existed) {
+            writeText(out, 204, "No Content", "")
+        } else {
+            writeText(out, 201, "Created", "Created")
+        }
+    }
+
+    private fun saveFileStream(input: InputStream, target: File, contentLength: Long) {
         val parent = target.parentFile
         parent?.mkdirs()
-        val existed = target.exists()
         val tmpFile = File(parent, ".${target.name}.${System.nanoTime()}.tmp")
         val buf = ByteArray(IO_BUF_SIZE)
         var rem = contentLength
@@ -516,11 +576,18 @@ class LinuxWebHubServer(
             tmpFile.delete()
             throw t
         }
-        if (existed) {
-            writeText(out, 204, "No Content", "")
-        } else {
-            writeText(out, 201, "Created", "Created")
-        }
+    }
+
+    private fun extractJsonStringField(raw: String, key: String): String {
+        val fromOrgJson = runCatching { JSONObject(raw).optString(key, "") }.getOrNull()
+        if (!fromOrgJson.isNullOrEmpty()) return fromOrgJson
+        val match = Regex("\"$key\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"").find(raw) ?: return ""
+        return match.groupValues[1]
+            .replace("\\n", "\n")
+            .replace("\\r", "\r")
+            .replace("\\t", "\t")
+            .replace("\\\"", "\"")
+            .replace("\\\\", "\\")
     }
 
     private fun deleteFile(out: OutputStream, rootDir: File, target: File) {
@@ -561,10 +628,10 @@ class LinuxWebHubServer(
 
     private fun buildPinLoginHtml(): String = buildString {
         append("<!doctype html><html><head><meta charset='utf-8'><title>Lunixis Laptop Hub</title>")
-        append("<style>body{margin:0;background:#000000;color:#FFFFFF;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,system-ui,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh}")
-        append(".box{background:#101010;border:1px solid #262626;border-radius:16px;padding:24px;width:310px;text-align:center}")
-        append("p{color:#ABABAB;font-size:13px}")
-        append("input{width:100%;box-sizing:border-box;background:#161616;color:#FFFFFF;border:1px solid #262626;border-radius:10px;padding:10px;font-size:18px;letter-spacing:4px;text-align:center;margin:12px 0}")
+        append("<style>body{margin:0;background:#090A0D;color:#FFFFFF;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,system-ui,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh}")
+        append(".box{background:#12141A;border:1px solid #2A303E;border-radius:16px;padding:24px;width:310px;text-align:center}")
+        append("p{color:#9EA6B8;font-size:13px}")
+        append("input{width:100%;box-sizing:border-box;background:#1B1E27;color:#FFFFFF;border:1px solid #2A303E;border-radius:10px;padding:10px;font-size:18px;letter-spacing:4px;text-align:center;margin:12px 0}")
         append("button{width:100%;background:#0A84FF;color:#FFFFFF;border:none;border-radius:10px;padding:10px;font-size:14px;font-weight:600;cursor:pointer}</style></head>")
         append("<body><form class='box' method='GET' action='/'>")
         append("<h3>Lunixis Pairing PIN</h3><p>Enter the 6-digit PIN shown in Lunixis Apps &amp; Hub.</p>")
@@ -579,13 +646,13 @@ class LinuxWebHubServer(
         sysInfo: Map<String, String>,
     ): String = buildString {
         append("<!doctype html><html><head><meta charset='utf-8'><title>Lunixis Laptop Hub</title>")
-        append("<style>body{background:#000000;color:#FFFFFF;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,system-ui,sans-serif;padding:24px;max-width:920px;margin:auto}")
+        append("<style>body{background:#090A0D;color:#FFFFFF;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,system-ui,sans-serif;padding:24px;max-width:920px;margin:auto}")
         append("h2,h3{color:#FFFFFF}a{color:#409CFF;text-decoration:none}table{width:100%;border-collapse:collapse;margin:12px 0}")
-        append("td,th{padding:8px;border-bottom:1px solid #202020;text-align:left}button{background:#0A84FF;color:#FFFFFF;border:none;padding:7px 13px;border-radius:8px;font-weight:600;cursor:pointer}")
-        append("button.sec{background:#212121;border:1px solid #262626}button.del{background:#7f1d1d;color:#FFFFFF;border:1px solid #FF453A}input[type=text]{background:#161616;color:#FFFFFF;border:1px solid #262626;border-radius:8px;padding:7px 10px}")
-        append("pre{background:#080808;border:1px solid #262626;border-radius:10px;padding:12px;overflow:auto;max-height:260px;font-size:12px;color:#ABABAB;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}")
-        append(".card{background:#101010;border:1px solid #262626;border-radius:16px;padding:16px;margin-bottom:16px}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}")
-        append(".meta{font-size:12px;color:#ABABAB;margin-bottom:12px}</style></head><body>")
+        append("td,th{padding:8px;border-bottom:1px solid #1E222D;text-align:left}button{background:#0A84FF;color:#FFFFFF;border:none;padding:7px 13px;border-radius:8px;font-weight:600;cursor:pointer}")
+        append("button.sec{background:#1B1E27;border:1px solid #2A303E}button.del{background:#7f1d1d;color:#FFFFFF;border:1px solid #FF453A}input[type=text]{background:#1B1E27;color:#FFFFFF;border:1px solid #2A303E;border-radius:8px;padding:7px 10px}")
+        append("pre{background:#0C0E13;border:1px solid #2A303E;border-radius:10px;padding:12px;overflow:auto;max-height:260px;font-size:12px;color:#9EA6B8;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}")
+        append(".card{background:#12141A;border:1px solid #2A303E;border-radius:16px;padding:16px;margin-bottom:16px}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}")
+        append(".meta{font-size:12px;color:#9EA6B8;margin-bottom:12px}</style></head><body>")
         append("<h2>Lunixis Laptop Mode Hub</h2>")
         if (sysInfo.isNotEmpty()) {
             append("<div class='meta' id='sysMeta'>")

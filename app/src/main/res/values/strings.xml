@@ -73,6 +73,9 @@
     <string name="opt_experimental_dri3">Experimental DRI3 (Turnip+Zink)</string>
     <string name="opt_experimental_dri3_desc">Allows zero-copy AHardwareBuffer frames on Adreno Turnip+Zink. Turn off if apps flicker.</string>
     <string name="btn_install_gpu_tools">Install GPU tools (vulkaninfo / glxinfo)</string>
+    <string name="btn_import_custom_mesa">Import custom Turnip driver (.zip / .adpkg / .tar.xz)</string>
+    <string name="opt_import_custom_mesa_sub">Overlay an Adreno Turnip driver without rebuilding the APK</string>
+    <string name="btn_reset_bundled_mesa">Restore bundled Mesa driver</string>
     <string name="btn_run_gpu_diag">Run real GPU diagnostic</string>
     <string name="btn_copy_output">Copy output</string>
     <string name="sec_shizuku_phantom">Background Protection (Shizuku &amp; Phantom Process)</string>
@@ -101,6 +104,9 @@
     <string name="btn_backup_rootfs">Backup rootfs (.tar.gz)</string>
     <string name="btn_restore_rootfs">Restore latest backup</string>
     <string name="no_backup_found">No backup found</string>
+    <string name="btn_import_backup_saf">Import backup from storage (.tar.gz)</string>
+    <string name="opt_import_backup_saf_sub">Add an external rootfs snapshot to restore</string>
+    <string name="btn_export_short">Export</string>
     <string name="btn_install_vi_fonts">Install Vietnamese fonts, locale &amp; Unikey IME</string>
     <string name="btn_start_ssh">Start SSH server (port 2222)</string>
     <string name="external_trackpad_gestures">1 finger: move, tap = left click; 2 fingers: scroll, tap = right click; double-tap hold: drag</string>
@@ -183,4 +189,12 @@
     <string name="warning_low_ram_lmk">Low host RAM (LMK): close heavy Linux apps or trim background renderers to prevent Android from stopping the session.</string>
     <string name="status_ram_trimmed_mb">Trimmed Linux background processes (+%1$d MB free RAM)</string>
     <string name="status_ram_trimmed">Trimmed Linux background processes to free RAM</string>
+    <string name="app_store_search_hint">Search apps, IDEs, gaming stacks...</string>
+    <string name="app_store_empty">No matching packages.</string>
+    <string name="app_store_install">Install</string>
+    <string name="dash_quick_hub">Web Hub</string>
+    <string name="dash_quick_hub_on">Hub On</string>
+    <string name="dash_quick_store">App Store</string>
+    <string name="dash_gpu_turnip">Turnip GPU</string>
+    <string name="dash_gpu_sw">Software GPU</string>
 </resources>

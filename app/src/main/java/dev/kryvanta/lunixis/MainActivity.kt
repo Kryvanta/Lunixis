@@ -195,6 +195,7 @@ private fun SuiteHubRoute(
 
     val storageScanning by viewModel.storageScanning.collectAsState()
     val mesaInstalled by viewModel.mesaInstalled.collectAsState()
+    val mesaDriverStatus by viewModel.mesaDriverStatus.collectAsState()
     val shizukuState by viewModel.shizukuState.collectAsState()
     val phantomStatus by viewModel.phantomStatus.collectAsState()
     val gpuDiagRunning by viewModel.gpuDiagRunning.collectAsState()
@@ -211,6 +212,7 @@ private fun SuiteHubRoute(
     val webHubUrl by viewModel.webHubUrl.collectAsState()
     val webHubPin by viewModel.webHubPin.collectAsState()
     var pendingExportSource by remember { mutableStateOf<LinuxFileEntry?>(null) }
+    var pendingExportBackup by remember { mutableStateOf<RootfsBackupInfo?>(null) }
 
     val storagePermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions(),
@@ -242,6 +244,32 @@ private fun SuiteHubRoute(
         }
     }
 
+    val backupExportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/gzip"),
+    ) { uri ->
+        val bk = pendingExportBackup
+        pendingExportBackup = null
+        if (uri != null && bk != null) {
+            viewModel.exportBackupToUri(activity, bk.file, uri)
+        }
+    }
+
+    val backupImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            viewModel.importBackupFromUri(activity, uri)
+        }
+    }
+
+    val customMesaLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            viewModel.importCustomMesaDriver(activity, uri)
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -258,6 +286,8 @@ private fun SuiteHubRoute(
                     installedDistroIds = installedDistroIds,
                     privilegeTier = privilegeTier,
                     freeStorageBytes = storageStats.freeBytes,
+                    mesaInstalled = mesaInstalled,
+                    webHubActive = webHubUrl != null,
                     x11State = x11State,
                     desktopRunning = processState is SupervisedState.Running,
                     lastMessage = lastMessage,
@@ -267,6 +297,11 @@ private fun SuiteHubRoute(
                     },
                     onQuickSelectDistro = { viewModel.quickSelectDistro(it) },
                     onQuickSelectDesktopEnv = { viewModel.quickSelectDesktopEnv(it) },
+                    onToggleWebHub = { viewModel.toggleWebHub() },
+                    onOpenApps = {
+                        viewModel.refreshListeningPorts()
+                        activeTab = SuiteHubTab.GET_OS
+                    },
                     onOpenSetup = {
                         viewModel.refreshSystemInfo(scanStorage = false)
                         viewModel.refreshShizukuAndPhantom()
@@ -304,6 +339,7 @@ private fun SuiteHubRoute(
                     storageStats = storageStats,
                     storageScanning = storageScanning,
                     mesaInstalled = mesaInstalled,
+                    mesaDriverStatus = mesaDriverStatus,
                     shizukuState = shizukuState,
                     privilegeTier = privilegeTier,
                     phantomStatus = phantomStatus,
@@ -325,6 +361,11 @@ private fun SuiteHubRoute(
                     onRestoreBackup = { viewModel.restoreLatestBackup() },
                     onRestoreBackupFile = { bk -> viewModel.restoreBackupFile(bk.file) },
                     onDeleteBackupFile = { bk -> viewModel.deleteBackupFile(bk.file) },
+                    onExportBackupFile = { bk ->
+                        pendingExportBackup = bk
+                        backupExportLauncher.launch(bk.name)
+                    },
+                    onImportBackupFile = { backupImportLauncher.launch(arrayOf("*/*")) },
                     onImportCustomRootfs = { customRootfsLauncher.launch(arrayOf("*/*")) },
                     onVerifyRootfsIntegrity = { de -> viewModel.verifyRootfsIntegrity(de) },
                     onRefreshHomeFiles = { viewModel.refreshHomeFiles() },
@@ -341,6 +382,8 @@ private fun SuiteHubRoute(
                     onDisablePhantomKiller = { viewModel.disablePhantomProcessKiller() },
                     onInstallGpuTools = { viewModel.installGpuTools(it) },
                     onRunGpuDiagnostics = { viewModel.runGpuDiagnostics(it) },
+                    onImportCustomMesaDriver = { customMesaLauncher.launch(arrayOf("*/*")) },
+                    onResetMesaDriver = { viewModel.resetMesaDriverToBundled() },
                     onInstallAudioTools = { viewModel.installAudioTools(it) },
                     onInstallVietnameseFonts = { viewModel.installVietnameseFontsAndLocale(it) },
                     onToggleHeadless = { viewModel.toggleHeadlessSession(activity, it) },

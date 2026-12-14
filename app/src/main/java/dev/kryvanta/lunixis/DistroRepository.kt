@@ -289,6 +289,78 @@ class DistroRepository(
         return runCatching { file.canonicalFile.delete() }.getOrDefault(false)
     }
 
+    suspend fun exportBackupToStream(file: File, outputStream: java.io.OutputStream): Result<Long> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                if (!isWithinDirectory(backupsDir, file) || !file.isFile) {
+                    throw IOException("Backup file not found")
+                }
+                var copied = 0L
+                val buf = ByteArray(64 * 1024)
+                file.inputStream().use { input ->
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n <= 0) break
+                        outputStream.write(buf, 0, n)
+                        copied += n
+                    }
+                    outputStream.flush()
+                }
+                copied
+            }
+        }
+
+    suspend fun importBackupFromStream(displayName: String, inputStream: java.io.InputStream): Result<RootfsBackupInfo> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                backupsDir.mkdirs()
+                val header = ByteArray(2)
+                var headerRead = 0
+                while (headerRead < 2) {
+                    val n = inputStream.read(header, headerRead, 2 - headerRead)
+                    if (n <= 0) break
+                    headerRead += n
+                }
+                if (headerRead < 2 || header[0] != 0x1f.toByte() || header[1] != 0x8b.toByte()) {
+                    throw IOException("Invalid backup archive (expected gzip .tar.gz file)")
+                }
+                val baseTag = displayName
+                    .substringAfterLast('/')
+                    .substringAfterLast('\\')
+                    .removeSuffix(".tar.gz")
+                    .removeSuffix(".tgz")
+                    .replace(BACKUP_TAG_SANITIZE_REGEX, "-")
+                    .trim('-')
+                    .take(20)
+                    .ifEmpty { "imported" }
+                val targetFile = File(backupsDir, "lunixis-${entry.id}-backup-$baseTag-${System.currentTimeMillis()}.tar.gz")
+                val tmpFile = File(backupsDir, ".${targetFile.name}.part")
+                try {
+                    tmpFile.outputStream().use { out ->
+                        out.write(header, 0, 2)
+                        val buf = ByteArray(64 * 1024)
+                        while (true) {
+                            val n = inputStream.read(buf)
+                            if (n <= 0) break
+                            out.write(buf, 0, n)
+                        }
+                        out.flush()
+                    }
+                    if (!tmpFile.renameTo(targetFile)) {
+                        throw IOException("Could not finalize imported backup")
+                    }
+                    RootfsBackupInfo(
+                        file = targetFile,
+                        name = targetFile.name,
+                        sizeBytes = targetFile.length(),
+                        modifiedMs = targetFile.lastModified(),
+                    )
+                } finally {
+                    if (tmpFile.exists()) tmpFile.delete()
+                }
+            }
+        }
+
     suspend fun backupRootfs(customTag: String? = null): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
             if (currentState() !is InstallState.Ready) {

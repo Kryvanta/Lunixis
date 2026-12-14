@@ -73,6 +73,9 @@
     <string name="opt_experimental_dri3">DRI3 thử nghiệm (Turnip+Zink)</string>
     <string name="opt_experimental_dri3_desc">Cho phép truyền khung hình AHardwareBuffer trực tiếp trên Adreno Turnip+Zink. Tắt nếu app bị nhấp nháy.</string>
     <string name="btn_install_gpu_tools">Cài công cụ GPU (vulkaninfo / glxinfo)</string>
+    <string name="btn_import_custom_mesa">Nhập driver Turnip rời (.zip / .adpkg / .tar.xz)</string>
+    <string name="opt_import_custom_mesa_sub">Thay driver Adreno Turnip trực tiếp không cần build lại APK</string>
+    <string name="btn_reset_bundled_mesa">Khôi phục driver Mesa mặc định</string>
     <string name="btn_run_gpu_diag">Chạy kiểm tra GPU thật</string>
     <string name="btn_copy_output">Sao chép kết quả</string>
     <string name="sec_shizuku_phantom">Chống tắt nền (Shizuku &amp; Phantom Process)</string>
@@ -101,6 +104,9 @@
     <string name="btn_backup_rootfs">Sao lưu rootfs (.tar.gz)</string>
     <string name="btn_restore_rootfs">Khôi phục từ bản sao lưu gần nhất</string>
     <string name="no_backup_found">Chưa có bản sao lưu</string>
+    <string name="btn_import_backup_saf">Nhập bản sao lưu từ bộ nhớ ngoài (.tar.gz)</string>
+    <string name="opt_import_backup_saf_sub">Thêm tệp sao lưu rootfs để khôi phục ngay trong Lunixis</string>
+    <string name="btn_export_short">Xuất</string>
     <string name="btn_install_vi_fonts">Cài font tiếng Việt, locale &amp; bộ gõ Unikey</string>
     <string name="btn_start_ssh">Khởi động máy chủ SSH (cổng 2222)</string>
     <string name="external_trackpad_gestures">1 ngón: di chuyển, chạm = chuột trái; 2 ngón: cuộn, chạm = chuột phải; chạm đúp giữ: kéo thả</string>
@@ -183,4 +189,12 @@
     <string name="warning_low_ram_lmk">RAM thiết bị thấp (LMK): nên đóng bớt ứng dụng Linux nặng hoặc dọn tiến trình nền để tránh bị Android dừng phiên.</string>
     <string name="status_ram_trimmed_mb">Đã dọn tiến trình nền Linux (+%1$d MB RAM trống)</string>
     <string name="status_ram_trimmed">Đã dọn tiến trình nền Linux để giải phóng RAM</string>
+    <string name="app_store_search_hint">Tìm ứng dụng, IDE, gói gaming...</string>
+    <string name="app_store_empty">Không tìm thấy gói phù hợp.</string>
+    <string name="app_store_install">Cài đặt</string>
+    <string name="dash_quick_hub">Web Hub</string>
+    <string name="dash_quick_hub_on">Hub Bật</string>
+    <string name="dash_quick_store">Kho ứng dụng</string>
+    <string name="dash_gpu_turnip">Turnip GPU</string>
+    <string name="dash_gpu_sw">GPU phần mềm</string>
 </resources>

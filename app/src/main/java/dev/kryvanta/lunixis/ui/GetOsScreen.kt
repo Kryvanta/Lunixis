@@ -7,6 +7,9 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,8 +37,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -437,6 +443,11 @@ private fun AppsTabContent(
     }
 
     SuiteSectionLabel(stringResource(R.string.sec_software_center))
+    var storeQuery by remember { mutableStateOf("") }
+    var storeCategory by remember { mutableStateOf(SoftwareCategory.ALL) }
+    val filteredPackages = remember(storeQuery, storeCategory) {
+        SoftwareCatalog.filter(storeQuery, storeCategory)
+    }
     if (toolTaskLog != null) {
         SuiteCard(cornerRadius = SuiteRadius.Card, padding = 10.dp) {
             Text(
@@ -449,30 +460,95 @@ private fun AppsTabContent(
         }
     }
     SuiteCard(cornerRadius = SuiteRadius.Card, padding = 12.dp) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (pkg in SoftwareCatalog.ALL) {
-                val installed = pkg.id in installedPackageIds
-                SuiteSettingRow(
-                    title = pkg.name,
-                    subtitle = pkg.description,
-                    selected = selectedKey == "pkg_${pkg.id}",
-                    onSelect = {
-                        onFocus("pkg_${pkg.id}")
-                        onInstallSoftwarePackage(pkg)
-                    },
-                    control = {
-                        if (installed) {
-                            Text(
-                                text = stringResource(R.string.badge_ready),
-                                color = SuiteColors.Success,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        } else {
-                            ChevronRightIcon(tint = SuiteColors.Accent, size = 16.dp)
-                        }
-                    },
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(SuiteRadius.Control))
+                    .background(SuiteColors.SurfaceElevated)
+                    .border(1.dp, SuiteColors.Border, RoundedCornerShape(SuiteRadius.Control))
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+            ) {
+                if (storeQuery.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.app_store_search_hint),
+                        color = SuiteColors.TextMuted,
+                        fontSize = 13.sp,
+                    )
+                }
+                BasicTextField(
+                    value = storeQuery,
+                    onValueChange = { storeQuery = it },
+                    singleLine = true,
+                    textStyle = TextStyle(color = SuiteColors.TextPrimary, fontSize = 13.sp),
+                    cursorBrush = SolidColor(SuiteColors.Accent),
+                    modifier = Modifier.fillMaxWidth(),
                 )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                for (cat in SoftwareCategory.entries) {
+                    val active = storeCategory == cat
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(if (active) SuiteColors.Accent else SuiteColors.SurfaceElevated)
+                            .border(
+                                1.dp,
+                                if (active) SuiteColors.AccentBright else SuiteColors.Border,
+                                RoundedCornerShape(999.dp),
+                            )
+                            .clickable { storeCategory = cat }
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    ) {
+                        Text(
+                            text = cat.label,
+                            color = if (active) SuiteColors.OnAccent else SuiteColors.TextMuted,
+                            fontSize = 12.sp,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                        )
+                    }
+                }
+            }
+            if (filteredPackages.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.app_store_empty),
+                    color = SuiteColors.TextMuted,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(vertical = 6.dp),
+                )
+            } else {
+                for (pkg in filteredPackages) {
+                    val installed = pkg.id in installedPackageIds
+                    SuiteSettingRow(
+                        title = "${pkg.name}  [${pkg.category.label}]",
+                        subtitle = "${pkg.description} (~${pkg.estimatedMb} MB)",
+                        selected = selectedKey == "pkg_${pkg.id}",
+                        onSelect = {
+                            onFocus("pkg_${pkg.id}")
+                            if (!toolTaskRunning) onInstallSoftwarePackage(pkg)
+                        },
+                        control = {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(if (installed) SuiteColors.SuccessBg else SuiteColors.AccentBg)
+                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(if (installed) R.string.badge_ready else R.string.app_store_install),
+                                    color = if (installed) SuiteColors.Success else SuiteColors.AccentBright,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        },
+                    )
+                }
             }
         }
     }

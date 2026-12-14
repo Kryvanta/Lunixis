@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.kryvanta.lunixis.gpu.GpuDriverMode
 import dev.kryvanta.lunixis.gpu.GpuProbe
+import dev.kryvanta.lunixis.gpu.MesaDriverStatus
 import dev.kryvanta.lunixis.input.PointerMode
 import dev.kryvanta.lunixis.runtime.DistroCatalog
 import dev.kryvanta.lunixis.session.shizuku.PhantomProcessHelper
@@ -69,6 +70,7 @@ fun ConfigScreen(
     storageStats: StorageStats,
     storageScanning: Boolean,
     mesaInstalled: Boolean = false,
+    mesaDriverStatus: MesaDriverStatus = MesaDriverStatus(installed = mesaInstalled, custom = false, label = "Auto unpack"),
     shizukuState: ShizukuState = ShizukuState.NotRunning,
     privilegeTier: PrivilegeTier = PrivilegeTier.NONE,
     phantomStatus: PhantomProcessStatus? = null,
@@ -90,6 +92,8 @@ fun ConfigScreen(
     onRestoreBackup: () -> Unit = {},
     onRestoreBackupFile: (RootfsBackupInfo) -> Unit = {},
     onDeleteBackupFile: (RootfsBackupInfo) -> Unit = {},
+    onExportBackupFile: (RootfsBackupInfo) -> Unit = {},
+    onImportBackupFile: () -> Unit = {},
     onImportCustomRootfs: () -> Unit = {},
     onVerifyRootfsIntegrity: (DesktopEnvironment) -> Unit = {},
     onRefreshHomeFiles: () -> Unit = {},
@@ -103,6 +107,8 @@ fun ConfigScreen(
     onDisablePhantomKiller: () -> Unit = {},
     onInstallGpuTools: (LunixisSettings) -> Unit = {},
     onRunGpuDiagnostics: (LunixisSettings) -> Unit = {},
+    onImportCustomMesaDriver: () -> Unit = {},
+    onResetMesaDriver: () -> Unit = {},
     onInstallAudioTools: (LunixisSettings) -> Unit = {},
     onInstallVietnameseFonts: (LunixisSettings) -> Unit = {},
     onToggleHeadless: (LunixisSettings) -> Unit = {},
@@ -221,6 +227,8 @@ fun ConfigScreen(
                 },
                 onRestoreBackupFile = { pendingRestoreBackup = it },
                 onDeleteBackupFile = { pendingDeleteBackup = it },
+                onExportBackupFile = onExportBackupFile,
+                onImportBackupFile = onImportBackupFile,
                 onImportCustomRootfs = {
                     selectedKey = "storage_import"
                     onImportCustomRootfs()
@@ -240,6 +248,7 @@ fun ConfigScreen(
                 draft = settings,
                 hardwareInfo = hardwareInfo,
                 mesaInstalled = mesaInstalled,
+                mesaDriverStatus = mesaDriverStatus,
                 shizukuState = shizukuState,
                 privilegeTier = privilegeTier,
                 phantomStatus = phantomStatus,
@@ -256,6 +265,8 @@ fun ConfigScreen(
                 onDisablePhantomKiller = onDisablePhantomKiller,
                 onInstallGpuTools = { onInstallGpuTools(settings) },
                 onRunGpuDiagnostics = { onRunGpuDiagnostics(settings) },
+                onImportCustomMesaDriver = onImportCustomMesaDriver,
+                onResetMesaDriver = onResetMesaDriver,
                 onInstallAudioTools = { onInstallAudioTools(settings) },
                 onInstallVietnameseFonts = { onInstallVietnameseFonts(settings) },
                 onToggleHeadless = { onToggleHeadless(settings) },
@@ -918,6 +929,8 @@ private fun StorageTabContent(
     onRestoreBackup: () -> Unit,
     onRestoreBackupFile: (RootfsBackupInfo) -> Unit,
     onDeleteBackupFile: (RootfsBackupInfo) -> Unit,
+    onExportBackupFile: (RootfsBackupInfo) -> Unit,
+    onImportBackupFile: () -> Unit,
     onImportCustomRootfs: () -> Unit,
     onImportFileToHome: () -> Unit,
     onOpenHomeDir: (String) -> Unit,
@@ -1034,16 +1047,26 @@ private fun StorageTabContent(
 
     SuiteSectionLabel(stringResource(R.string.sec_snapshots_backups))
     SuiteCard(cornerRadius = SuiteRadius.Card, padding = 12.dp) {
-        if (backupsList.isEmpty()) {
-            Text(
-                text = stringResource(R.string.no_backup_found),
-                color = SuiteColors.TextMuted,
-                fontSize = 12.sp,
-                modifier = Modifier.padding(horizontal = 4.dp),
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SuiteSettingRow(
+                title = stringResource(R.string.btn_import_backup_saf),
+                subtitle = stringResource(R.string.opt_import_backup_saf_sub),
+                selected = selectedKey == "bk_import_saf",
+                onSelect = {
+                    onFocus("bk_import_saf")
+                    onImportBackupFile()
+                },
+                control = { ChevronRightIcon(tint = SuiteColors.Accent, size = 16.dp) },
             )
-        } else {
-            val fmt = remember { SimpleDateFormat("dd/MM HH:mm", Locale.getDefault()) }
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (backupsList.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.no_backup_found),
+                    color = SuiteColors.TextMuted,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
+            } else {
+                val fmt = remember { SimpleDateFormat("dd/MM HH:mm", Locale.getDefault()) }
                 for (bk in backupsList) {
                     SuiteSettingRow(
                         title = bk.name,
@@ -1054,14 +1077,24 @@ private fun StorageTabContent(
                             onRestoreBackupFile(bk)
                         },
                         control = {
-                            Text(
-                                text = "Del",
-                                color = SuiteColors.Error,
-                                fontSize = 11.sp,
-                                modifier = Modifier
-                                    .clickable { onDeleteBackupFile(bk) }
-                                    .padding(horizontal = 6.dp, vertical = 4.dp),
-                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = stringResource(R.string.btn_export_short),
+                                    color = SuiteColors.Accent,
+                                    fontSize = 11.sp,
+                                    modifier = Modifier
+                                        .clickable { onExportBackupFile(bk) }
+                                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                                )
+                                Text(
+                                    text = "Del",
+                                    color = SuiteColors.Error,
+                                    fontSize = 11.sp,
+                                    modifier = Modifier
+                                        .clickable { onDeleteBackupFile(bk) }
+                                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                                )
+                            }
                         },
                     )
                 }
@@ -1137,6 +1170,7 @@ private fun ToolsTabContent(
     draft: LunixisSettings,
     hardwareInfo: DeviceHardwareInfo,
     mesaInstalled: Boolean,
+    mesaDriverStatus: MesaDriverStatus,
     shizukuState: ShizukuState,
     privilegeTier: PrivilegeTier,
     phantomStatus: PhantomProcessStatus?,
@@ -1153,6 +1187,8 @@ private fun ToolsTabContent(
     onDisablePhantomKiller: () -> Unit,
     onInstallGpuTools: () -> Unit,
     onRunGpuDiagnostics: () -> Unit,
+    onImportCustomMesaDriver: () -> Unit,
+    onResetMesaDriver: () -> Unit,
     onInstallAudioTools: () -> Unit,
     onInstallVietnameseFonts: () -> Unit,
     onToggleHeadless: () -> Unit,
@@ -1172,7 +1208,7 @@ private fun ToolsTabContent(
     SuiteCard(cornerRadius = SuiteRadius.Card, padding = 14.dp) {
         InfoLine("GPU", hardwareInfo.gpuInfo.deviceLabel)
         SuiteDivider()
-        InfoLine("Driver", "${resolvedGpu.summary} (${if (mesaInstalled) "Mesa ready" else "Auto unpack"})")
+        InfoLine("Driver", "${resolvedGpu.summary} (${mesaDriverStatus.label})")
         if (resolvedGpu.warning != null) {
             Text(
                 text = resolvedGpu.warning ?: "",
@@ -1219,6 +1255,28 @@ private fun ToolsTabContent(
                     }
                 },
             )
+            SuiteSettingRow(
+                title = stringResource(R.string.btn_import_custom_mesa),
+                subtitle = stringResource(R.string.opt_import_custom_mesa_sub),
+                selected = selectedKey == "gpu_custom_mesa",
+                onSelect = {
+                    onFocus("gpu_custom_mesa")
+                    onImportCustomMesaDriver()
+                },
+                control = { ChevronRightIcon(tint = SuiteColors.Accent, size = 16.dp) },
+            )
+            if (mesaDriverStatus.custom) {
+                SuiteSettingRow(
+                    title = stringResource(R.string.btn_reset_bundled_mesa),
+                    subtitle = mesaDriverStatus.label,
+                    selected = selectedKey == "gpu_reset_mesa",
+                    onSelect = {
+                        onFocus("gpu_reset_mesa")
+                        onResetMesaDriver()
+                    },
+                    control = { ChevronRightIcon(tint = SuiteColors.Warn, size = 16.dp) },
+                )
+            }
             SuiteSettingRow(
                 title = stringResource(R.string.btn_install_gpu_tools),
                 subtitle = if (toolTaskRunning) "Đang cài đặt..." else null,
